@@ -29,10 +29,8 @@ typedef enum {
 
 typedef struct ASTNode {
     NodeType type;
-    char* value;            // Para identificadores, literales, operadores
-    struct ASTNode* left;
-    struct ASTNode* right;
-    struct ASTNode** children; // Para listas (argumentos, statements)
+    char* value;
+    struct ASTNode** children;
     int child_count;
 } ASTNode;
 

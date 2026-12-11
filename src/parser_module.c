@@ -192,18 +192,6 @@ static void dot_print_node(ASTNode* node, FILE* out, int* counter) {
         default:              fprintf(out, "  n%d [label=\"?\"];\n", my_id); break;
     }
 
-    // Hijos izquierdo/derecho
-    if (node->left != NULL) {
-        int child_id = *counter;
-        dot_print_node(node->left, out, counter);
-        fprintf(out, "  n%d -> n%d;\n", my_id, child_id);
-    }
-    if (node->right != NULL) {
-        int child_id = *counter;
-        dot_print_node(node->right, out, counter);
-        fprintf(out, "  n%d -> n%d;\n", my_id, child_id);
-    }
-
     // Lista de hijos
     for (int i = 0; i < node->child_count; i++) {
         int child_id = *counter;

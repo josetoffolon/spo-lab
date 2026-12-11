@@ -33,11 +33,35 @@ ASTNode* create_node(NodeType type, char* value) {
 
 // Crea un nodo binario (ej. una operación a + b)
 ASTNode* create_binary_node(NodeType type, char* op, ASTNode* left, ASTNode* right) {
+    if (left == NULL) {
+        return NULL;
+    }
 
     ASTNode* node = create_node(type, op);
-    if (node == NULL) return NULL;
-    node->left = left;
-    node->right = right;
+
+    if (node == NULL) {
+        return NULL;
+    }
+
+    int count = right != NULL ? 2 : 1;
+
+    node->children = malloc(
+        count * sizeof(ASTNode*)
+    );
+
+    if (node->children == NULL) {
+        free_ast(node);
+        return NULL;
+    }
+
+    node->children[0] = left;
+
+    if (right != NULL) {
+        node->children[1] = right;
+    }
+
+    node->child_count = count;
+
     return node;
 }
 
@@ -106,13 +130,15 @@ ASTNode* create_postfix_node(
 
 // Libera recursivamente todo el árbol (evita fugas de memoria)
 void free_ast(ASTNode* node) {
-    if (node == NULL) return;
+    if (node == NULL) {
+        return;
+    }
 
-    // Primero liberamos los hijos (post-orden)
-    free_ast(node->left);
-    free_ast(node->right);
-    for (int i = 0; i < node->child_count; i++) {
-        free_ast(node->children[i]);
+    for (int index = 0;
+         index < node->child_count;
+         index++) {
+
+        free_ast(node->children[index]);
     }
 
     free(node->children);
