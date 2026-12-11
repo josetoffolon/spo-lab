@@ -11,11 +11,6 @@
  * Devuelve NULL si falla la reserva de memoria.
  */
 static char* lexer_dup_text(const char* text) {
-#ifdef AST_TEST_FAULT_INJECTION
-    if (getenv("AST_TEST_FAIL_LEX_DUP") != NULL) {
-        return NULL;
-    }
-#endif
 
     return strdup(text);
 }

@@ -469,16 +469,6 @@ statementList:
     
     | statementList statement {
 
-        #ifdef AST_TEST_FAULT_INJECTION
-            /*
-            * Prueba controlada: provocar un fallo
-            * justo antes de agregar una instrucción.
-            */
-            if (getenv("AST_TEST_FAIL_STATEMENT_ADD") != NULL) {
-                ast_test_fail_next_add_child();
-            }
-        #endif
-
         if (!add_child($1, $2)) {
             free_ast($1);
             free_ast($2);
