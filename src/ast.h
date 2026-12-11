@@ -122,18 +122,6 @@ ASTNode* create_list_node(
     ASTNode* first_child
 );
 
-#ifdef AST_TEST_FAULT_INJECTION
-void ast_test_fail_next_create(void);
-#endif
-
-
-#ifdef AST_TEST_FAULT_INJECTION
-void ast_test_fail_next_plus(void);
-#endif
-
-#ifdef AST_TEST_FAULT_INJECTION
-void ast_test_fail_next_add_child(void);
-#endif
 
 
 #endif
