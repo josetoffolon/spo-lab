@@ -1,0 +1,12 @@
+int main() {
+    Patient[] patients;
+    Patient[,] matrix;
+    Patient[][] groups;
+
+    patients[0];
+    matrix[1, 2];
+    groups[0][1];
+
+    patients[0] = patient;
+    matrix[1, 2] = patient;
+}

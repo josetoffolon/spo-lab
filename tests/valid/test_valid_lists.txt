@@ -1,0 +1,12 @@
+int sum(int first, int second);
+
+int main() {
+    int[] numbers;
+
+    sum();
+    sum(10);
+    sum(10, 20);
+
+    numbers[0] = 10;
+    numbers[1, 2] = 20;
+}

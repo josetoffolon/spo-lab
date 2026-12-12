@@ -1,0 +1,5 @@
+int main() {
+    string message = "Hola \"mundo\"";
+    string path = "C:\\files";
+    char letter = 'A';
+}

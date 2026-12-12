@@ -1,0 +1,17 @@
+int empty() {}
+
+int main() {
+    int number = 10;
+
+    if (number > 0) {}
+
+    while (number > 0) {
+        number = number - 1;
+    }
+
+    do {} while (false);
+
+    {
+        int value = 20;
+    }
+}
