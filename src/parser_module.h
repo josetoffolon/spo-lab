@@ -26,12 +26,18 @@ typedef struct {
 
 // --- Funciones de la lista de errores ---
 ErrorList* error_list_create(void);
+// Resultado del analisis sintactico.
+typedef struct {
+    ASTNode* root;
+    ErrorList* errors;
+} ParseResult;
 void error_list_add(ErrorList* list, int line, const char* message);
 void error_list_free(ErrorList* list);
 
 // --- Interfaz principal del módulo ---
 // Recibe texto, devuelve el AST (o NULL si falla) y llena la lista de errores
-ASTNode* parse_text(const char* text, ErrorList* errors);
+ParseResult parse_text(const char* text);
+void free_parse_result(ParseResult* result);
 
 // --- Función para exportar el AST a formato DOT (Graphviz) ---
 // La incluimos aquí porque es parte del módulo (opcional)

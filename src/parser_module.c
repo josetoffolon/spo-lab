@@ -1,28 +1,31 @@
 #include "parser_module.h"
+#include "parser.tab.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* --- Tipos y declaraciones de Flex (reentrante) ---
- * yyscan_t es equivalente a void* en Flex, pero lo declaramos
- * para que las firmas coincidan exactamente con lo que genera. */
 typedef void* yyscan_t;
+typedef struct yy_buffer_state* YY_BUFFER_STATE;
 
-/* Funciones generadas por Flex */
-int yylex_init_extra(ParseContext* user_defined, yyscan_t* scanner);
+int yylex_init_extra(ParseContext* ctx, yyscan_t* scanner);
 int yylex_destroy(yyscan_t scanner);
-void* yy_scan_string(const char* str, yyscan_t scanner);
-void yy_delete_buffer(void* buffer, yyscan_t scanner);
-void yyset_lineno(int line_number, yyscan_t scanner);
 
-/* Funciones generadas por Bison */
-int yyparse(void* scanner, ParseContext* ctx);
+YY_BUFFER_STATE yy_scan_string(
+    const char* text,
+    yyscan_t scanner
+);
+
+void yy_delete_buffer(
+    YY_BUFFER_STATE buffer,
+    yyscan_t scanner
+);
+
+void yyset_lineno(int line, yyscan_t scanner);
 
 // --- Funciones de la lista de errores ---
 
 ErrorList* error_list_create(void) {
-    ErrorList* list = (ErrorList*)calloc(1, sizeof(ErrorList));
-    return list;
+    return calloc(1, sizeof(ErrorList));
 }
 
 
@@ -72,70 +75,111 @@ void error_list_free(ErrorList* list) {
 
 // --- Función principal del módulo (Requisito 3) ---
 
-ASTNode* parse_text(const char* text, ErrorList* errors) {
-    if (text == NULL) return NULL;
+ParseResult parse_text(const char* text) {
+    ParseResult result = {0};
 
-    // 1. Creamos el contexto (pasamos el estado explícitamente)
-    ParseContext ctx;
-    ctx.root = NULL;
-    ctx.errors = errors;
-    ctx.has_error = 0;
+    result.errors = error_list_create();
 
-    // 2. Inicializamos el scanner reentrante de Flex
-    yyscan_t scanner = NULL;
-    if (yylex_init_extra(&ctx, &scanner) != 0) {
-        error_list_add(errors, 0, "No se pudo inicializar el lexer");
-        return NULL;
+    if (result.errors == NULL) {
+        return result;
     }
 
-    // 3. Asociamos la cadena de texto al scanner
-    
-    void* buffer = yy_scan_string(text, scanner);
+    if (text == NULL) {
+        error_list_add(
+            result.errors, 0,
+            "El texto de entrada es nulo"
+        );
+
+        return result;
+    }
+
+    ParseContext ctx = {0};
+    ctx.errors = result.errors;
+
+    yyscan_t scanner = NULL;
+
+    if (yylex_init_extra(&ctx, &scanner) != 0) {
+        error_list_add(
+            result.errors, 0,
+            "No se pudo inicializar el lexer"
+        );
+
+        return result;
+    }
+
+    YY_BUFFER_STATE buffer = yy_scan_string(text, scanner);
 
     if (buffer == NULL) {
         yylex_destroy(scanner);
+
         error_list_add(
-            errors,
-            0,
-            "No se pudo crear el buffer de análisis"
+            result.errors, 0,
+            "No se pudo crear el buffer"
         );
-        return NULL;
+
+        return result;
     }
 
-    // La primera línea del código fuente es la línea 1
     yyset_lineno(1, scanner);
 
-    // 4. Ejecutamos el parser (le pasamos el contexto y el scanner)
-    int result = yyparse(scanner, &ctx);
+    int status = yyparse(scanner, &ctx);
 
-    // 5. Limpieza de recursos del lexer (¡sin fugas!)
     yy_delete_buffer(buffer, scanner);
     yylex_destroy(scanner);
 
-    // 6. Comprobar el resultado del análisis
-    if (result != 0 || ctx.has_error || ctx.root == NULL) {
-        if (ctx.root != NULL) {
-            free_ast(ctx.root);
+    if (status != 0 || ctx.has_error || ctx.root == NULL) {
+        free_ast(ctx.root);
+
+        if (result.errors->count == 0) {
+            error_list_add(
+                result.errors, 0,
+                "No se pudo completar el analisis"
+            );
         }
 
-        return NULL;
+        return result;
     }
 
-    // 7. Transferir la propiedad del AST al llamador
-    return ctx.root;
+    result.root = ctx.root;
+
+    return result;
+}
+
+void free_parse_result(ParseResult* result) {
+    if (result == NULL) {
+        return;
+    }
+
+    free_ast(result->root);
+    error_list_free(result->errors);
+
+    result->root = NULL;
+    result->errors = NULL;
 }
 
 // --- Exportación a DOT (Graphviz) ---
 
-static void dot_print_escaped(FILE* out, const char* text) {
+static void dot_print_escaped(
+    FILE* out,
+    const char* text
+) {
     if (out == NULL || text == NULL) {
         return;
     }
 
-    for (const unsigned char* p = (const unsigned char*)text;
-         *p != '\0'; p++) {
+    while (*text != '\0') {
+        size_t length = strcspn(text, "\"\\\n\r\t");
 
-        switch (*p) {
+        if (length > 0) {
+            fwrite(text, 1, length, out);
+            text += length;
+        }
+
+        if (*text == '\0') {
+            break;
+        }
+
+        switch (*text) {
             case '"':
                 fputs("\\\"", out);
                 break;
@@ -155,48 +199,138 @@ static void dot_print_escaped(FILE* out, const char* text) {
             case '\t':
                 fputs("\\t", out);
                 break;
-
-            default:
-                fputc(*p, out);
-                break;
         }
+
+        text++;
     }
 }
 
 static void dot_print_node(ASTNode* node, FILE* out, int* counter) {
-    if (node == NULL) return;
-
-    int my_id = (*counter)++;
-
-    // Imprimimos el nodo con su etiqueta
-    const char* label = node->value ? node->value : "?";
-    switch (node->type) {
-        case NODE_PROGRAM:    fprintf(out, "  n%d [label=\"PROGRAM\"];\n", my_id); break;
-        case NODE_FUNC_DEF:   fprintf(out, "  n%d [label=\"FUNC: ", my_id); dot_print_escaped(out, label); fputs("\"];\n", out); break;
-        case NODE_VAR_DECL:   fprintf(out, "  n%d [label=\"VAR: ", my_id); dot_print_escaped(out, label); fputs("\"];\n", out); break;
-        case NODE_IF:         fprintf(out, "  n%d [label=\"IF\"];\n", my_id); break;
-        case NODE_WHILE:      fprintf(out, "  n%d [label=\"WHILE\"];\n", my_id); break;
-        case NODE_DO_WHILE:   fprintf(out, "  n%d [label=\"DO-WHILE\"];\n", my_id); break;
-        case NODE_BLOCK:      fprintf(out, "  n%d [label=\"BLOCK\"];\n", my_id); break;
-        case NODE_BREAK:      fprintf(out, "  n%d [label=\"BREAK\"];\n", my_id); break;
-        case NODE_BINARY_OP:  fprintf(out, "  n%d [label=\"OP: ", my_id); dot_print_escaped(out, label); fputs("\"];\n", out); break;
-        case NODE_UNARY_OP:   fprintf(out, "  n%d [label=\"UNOP: ", my_id);dot_print_escaped(out, label); fputs("\"];\n", out); break;
-        case NODE_CALL:       fprintf(out, "  n%d [label=\"CALL\"];\n", my_id); break;
-        case NODE_INDEXER:    fprintf(out, "  n%d [label=\"INDEX\"];\n", my_id); break;
-        case NODE_IDENTIFIER: fprintf(out, "  n%d [label=\"ID: ", my_id); dot_print_escaped(out, label); fputs("\"];\n", out); break;
-        case NODE_LITERAL:    fprintf(out, "  n%d [label=\"LIT: ", my_id); dot_print_escaped(out, label); fputs("\"];\n", out); break;
-        case NODE_ARG_LIST:   fprintf(out, "  n%d [label=\"ARG_LIST\"];\n", my_id); break;
-        case NODE_EXPR_LIST:  fprintf(out, "  n%d [label=\"EXPR_LIST\"];\n", my_id); break;
-        case NODE_DECL_LIST:  fprintf(out, "  n%d [label=\"DECL_LIST\"];\n", my_id); break;
-        case NODE_ARRAY_TYPE: fprintf(out, "  n%d [label=\"ARRAY_TYPE [%sD]\"];\n", my_id, label); break;
-        default:              fprintf(out, "  n%d [label=\"?\"];\n", my_id); break;
+    if (node == NULL) {
+        return;
     }
 
-    // Lista de hijos
-    for (int i = 0; i < node->child_count; i++) {
+    int node_id = (*counter)++;
+    int show_value = 0;
+    const char* label;
+
+    switch (node->type) {
+        case NODE_PROGRAM:
+            label = "PROGRAM";
+            break;
+
+        case NODE_FUNC_DEF:
+            label = "FUNC: ";
+            show_value = 1;
+            break;
+
+        case NODE_VAR_DECL:
+            label = "VAR_DECL";
+            break;
+
+        case NODE_IF:
+            label = "IF";
+            break;
+
+        case NODE_WHILE:
+            label = "WHILE";
+            break;
+
+        case NODE_DO_WHILE:
+            label = "DO-WHILE";
+            break;
+
+        case NODE_BLOCK:
+            label = "BLOCK";
+            break;
+
+        case NODE_BREAK:
+            label = "BREAK";
+            break;
+
+        case NODE_BINARY_OP:
+            label = "OP: ";
+            show_value = 1;
+            break;
+
+        case NODE_UNARY_OP:
+            label = "UNOP: ";
+            show_value = 1;
+            break;
+
+        case NODE_CALL:
+            label = "CALL";
+            break;
+
+        case NODE_INDEXER:
+            label = "INDEX";
+            break;
+
+        case NODE_IDENTIFIER:
+            label = "ID: ";
+            show_value = 1;
+            break;
+
+        case NODE_LITERAL:
+            label = "LIT: ";
+            show_value = 1;
+            break;
+
+        case NODE_ARG_LIST:
+            label = "ARG_LIST";
+            break;
+
+        case NODE_EXPR_LIST:
+            label = "EXPR_LIST";
+            break;
+
+        case NODE_DECL_LIST:
+            label = "DECL_LIST";
+            break;
+
+        case NODE_ARRAY_TYPE:
+            label = "ARRAY_TYPE [";
+            show_value = 1;
+            break;
+
+        default:
+            label = "?";
+            break;
+    }
+
+    fprintf(out, "  n%d [label=\"%s", node_id, label);
+
+    if (show_value) {
+        const char* value = node->value
+            ? node->value : "?";
+
+        dot_print_escaped(out, value);
+    }
+
+    if (node->type == NODE_ARRAY_TYPE) {
+        fputs("D]", out);
+    }
+
+    fputs("\"];\n", out);
+
+    for (int index = 0;
+         index < node->child_count;
+         index++) {
+
         int child_id = *counter;
-        dot_print_node(node->children[i], out, counter);
-        fprintf(out, "  n%d -> n%d;\n", my_id, child_id);
+
+        dot_print_node(
+            node->children[index],
+            out,
+            counter
+        );
+
+        fprintf(
+            out,
+            "  n%d -> n%d;\n",
+            node_id,
+            child_id
+        );
     }
 }
 

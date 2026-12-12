@@ -42,15 +42,20 @@ int main(int argc, char** argv) {
     }
 
     // 2. Crear lista de errores
-    ErrorList* errors = error_list_create();
+    ParseResult result = parse_text(source);
+
+    ErrorList* errors = result.errors;
+    ASTNode* ast = result.root;
+
     if (errors == NULL) {
-        fprintf(stderr, "Error: no se pudo crear la lista de errores\n");
+        fprintf(stderr,
+            "Error: no se pudo crear la lista de errores\n");
+
+        free_parse_result(&result);
         free(source);
+
         return 1;
     }
-
-    // 3. Analizar el texto
-    ASTNode* ast = parse_text(source, errors);
 
     // 4. Reportar errores (en stderr, NO en stdout - Requisito 4b)
     if (errors->count > 0) {
@@ -67,22 +72,20 @@ int main(int argc, char** argv) {
         FILE* out = fopen(output_file, "w");
         if (out == NULL) {
             fprintf(stderr, "Error: no se pudo crear '%s'\n", output_file);
-            free_ast(ast);
-            error_list_free(errors);
+            free_parse_result(&result);
             free(source);
             return 1;
         }
         ast_to_dot(ast, out);
         fclose(out);
         printf("AST generado en: %s\n", output_file);
-        free_ast(ast);
     }
 
     // 6. Determinar el estado de ejecución antes de liberar memoria
     int exit_code = (ast != NULL && errors->count == 0) ? 0 : 2;
 
     // 7. Liberar los recursos utilizados
-    error_list_free(errors);
+    free_parse_result(&result);
     free(source);
 
     return exit_code;
