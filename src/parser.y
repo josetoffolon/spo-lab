@@ -71,7 +71,12 @@ int yyget_lineno(void* scanner);
     #include "parser_module.h"
 }
 
+/* GLR permite distinguir tipos de arreglos e indexadores. */
 %glr-parser
+
+/* Conflicto esperado entre expr y typeRef con LBRACKET. */
+%expect-rr 1
+
 %define api.pure true
 
 %lex-param   { void* scanner }
