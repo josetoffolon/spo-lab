@@ -7,7 +7,7 @@
 
 
 // Crea un nodo genérico. Duplica el valor para que el nodo sea dueño de su memoria.
-ASTNode* create_node(NodeType type, char* value) {
+ASTNode* create_node(NodeType type, const char* value) {
 
 
     ASTNode* node = calloc(1, sizeof(ASTNode));
@@ -30,39 +30,64 @@ ASTNode* create_node(NodeType type, char* value) {
     return node;
 }
 
-
-// Crea un nodo binario (ej. una operación a + b)
-ASTNode* create_binary_node(NodeType type, char* op, ASTNode* left, ASTNode* right) {
-    if (left == NULL) {
-        return NULL;
-    }
-
-    ASTNode* node = create_node(type, op);
+// Crea un nodo con hasta tres hijos opcionales.
+static ASTNode* create_node_with_children(
+    NodeType type,
+    const char* value,
+    ASTNode* first,
+    ASTNode* second,
+    ASTNode* third
+) {
+    ASTNode* node = create_node(type, value);
 
     if (node == NULL) {
         return NULL;
     }
 
-    int count = right != NULL ? 2 : 1;
+    ASTNode* children[] = {
+        first, second, third
+    };
 
-    node->children = malloc(
-        count * sizeof(ASTNode*)
-    );
+    int count = 0;
 
-    if (node->children == NULL) {
-        free_ast(node);
+    for (int index = 0; index < 3; index++) {
+        if (children[index] != NULL) {
+            count++;
+        }
+    }
+
+    if (count > 0) {
+        node->children = malloc(
+            count * sizeof(ASTNode*)
+        );
+
+        if (node->children == NULL) {
+            free_ast(node);
+            return NULL;
+        }
+
+        for (int index = 0; index < 3; index++) {
+            if (children[index] != NULL) {
+                node->children[node->child_count++] =
+                    children[index];
+            }
+        }
+    }
+
+    return node;
+}
+
+
+// Crea un nodo binario (ej. una operación a + b)
+ASTNode* create_binary_node(NodeType type, char* op, ASTNode* left,ASTNode* right) {
+
+    if (left == NULL) {
         return NULL;
     }
 
-    node->children[0] = left;
-
-    if (right != NULL) {
-        node->children[1] = right;
-    }
-
-    node->child_count = count;
-
-    return node;
+    return create_node_with_children(
+        type, op, left, right, NULL
+    );
 }
 
 // Añade un hijo a un nodo padre (realloc dinámico, no hay tamaño máximo)
@@ -89,11 +114,8 @@ int add_child(ASTNode* parent, ASTNode* child) {
 }
 
 
-ASTNode* create_postfix_node(
-    NodeType type,
-    ASTNode* first,
-    ASTNode* second
-) {
+ASTNode* create_postfix_node( NodeType type, ASTNode* first, ASTNode* second) {
+
     if (type != NODE_CALL &&
         type != NODE_INDEXER) {
         return NULL;
@@ -103,28 +125,9 @@ ASTNode* create_postfix_node(
         return NULL;
     }
 
-    ASTNode* node = create_node(type, NULL);
-
-    if (node == NULL) {
-        return NULL;
-    }
-
-    node->children = malloc(
-        2 * sizeof(ASTNode*)
+    return create_node_with_children(
+        type, NULL, first, second, NULL
     );
-
-    if (node->children == NULL) {
-        free_ast(node);
-        return NULL;
-    }
-
-    // No quedan reservas pendientes.
-    // Transferimos la propiedad de ambos hijos.
-    node->children[0] = first;
-    node->children[1] = second;
-    node->child_count = 2;
-
-    return node;
 }
 
 
@@ -201,12 +204,8 @@ int move_children(ASTNode* destination, ASTNode* source) {
     return 1;
 }
 
-ASTNode* create_control_node(
-    NodeType type,
-    ASTNode* first,
-    ASTNode* second,
-    ASTNode* third
-) {
+ASTNode* create_control_node( NodeType type, ASTNode* first, ASTNode* second, ASTNode* third) {
+
     if (type != NODE_IF &&
         type != NODE_WHILE &&
         type != NODE_DO_WHILE) {
@@ -217,81 +216,24 @@ ASTNode* create_control_node(
         return NULL;
     }
 
-    ASTNode* node = create_node(type, NULL);
-
-    if (node == NULL) {
-        return NULL;
-    }
-
-    size_t count = third != NULL ? 3 : 2;
-
-    node->children = malloc(
-        count * sizeof(ASTNode*)
+    return create_node_with_children(
+        type, NULL, first, second, third
     );
-
-    if (node->children == NULL) {
-        free_ast(node);
-        return NULL;
-    }
-
-    // A partir de aquí no hay nuevas reservas.
-    node->children[0] = first;
-    node->children[1] = second;
-
-    if (third != NULL) {
-        node->children[2] = third;
-    }
-
-    node->child_count = (int)count;
-
-    return node;
 }
 
-ASTNode* create_function_signature(
-    const char* name,
-    ASTNode* return_type,
-    ASTNode* args
-) {
+ASTNode* create_function_signature(const char* name, ASTNode* return_type, ASTNode* args) {
+
     if (name == NULL) {
         return NULL;
     }
 
-    ASTNode* function = create_node(
-        NODE_FUNC_DEF, (char*)name
+    return create_node_with_children(
+        NODE_FUNC_DEF,
+        name,
+        return_type,
+        args,
+        NULL
     );
-
-    if (function == NULL) {
-        return NULL;
-    }
-
-    int child_count = 0;
-
-    if (return_type != NULL) child_count++;
-    if (args != NULL) child_count++;
-
-    if (child_count > 0) {
-        function->children = malloc(
-            (size_t)child_count * sizeof(ASTNode*)
-        );
-
-        if (function->children == NULL) {
-            free_ast(function);
-            return NULL;
-        }
-    }
-
-    // Transferir propiedad después de reservar memoria.
-    if (return_type != NULL) {
-        function->children[function->child_count++] =
-            return_type;
-    }
-
-    if (args != NULL) {
-        function->children[function->child_count++] =
-            args;
-    }
-
-    return function;
 }
 
 
@@ -315,17 +257,11 @@ ASTNode* create_list_node(
     return list;
 }
 
-ASTNode* create_var_declaration(
-    ASTNode* type,
-    const char* first_name,
-    ASTNode* initializer,
-    ASTNode* additional_declarations
-) {
+ASTNode* create_var_declaration(ASTNode* type, const char* first_name, ASTNode* initializer, ASTNode* additional_declarations) {
+    
     if (type == NULL || first_name == NULL) {
         return NULL;
     }
-
-    size_t extra = 0;
 
     if (additional_declarations != NULL) {
         if (additional_declarations->type != NODE_DECL_LIST ||
@@ -333,96 +269,59 @@ ASTNode* create_var_declaration(
             return NULL;
         }
 
-        extra = (size_t)additional_declarations->child_count;
-
-        if (extra > 0 &&
+        if (additional_declarations->child_count > 0 &&
             additional_declarations->children == NULL) {
             return NULL;
         }
     }
 
-    if (extra >= (size_t)INT_MAX ||
-        extra > SIZE_MAX / sizeof(ASTNode*) - 1) {
+    ASTNode* first = create_node(
+        NODE_IDENTIFIER, first_name
+    );
+
+    if (first == NULL) {
         return NULL;
     }
 
-    // Crear nodos nuevos sin adquirir todavía
-    // la propiedad de los argumentos recibidos.
-    ASTNode* declaration = create_node(
-        NODE_VAR_DECL, NULL
+    ASTNode* declarations = create_list_node(
+        NODE_DECL_LIST, first
     );
 
-    ASTNode* first = create_node(
-        NODE_IDENTIFIER, (char*)first_name
+    if (declarations == NULL) {
+        free_ast(first);
+        return NULL;
+    }
+
+    ASTNode* declaration = create_node_with_children(
+        NODE_VAR_DECL, NULL, type, declarations, NULL
     );
 
-    ASTNode* declarations = create_node(
-        NODE_DECL_LIST, NULL
-    );
+    if (declaration == NULL) {
+        free_ast(declarations);
+        return NULL;
+    }
 
-    if (!declaration || !first || !declarations) {
+    if (initializer != NULL &&
+        !add_child(first, initializer)) {
         goto fail;
     }
 
-    // Reservar toda la memoria antes de transferir
-    // cualquier nodo existente.
-    declaration->children = malloc(
-        2 * sizeof(ASTNode*)
-    );
-
-    declarations->children = malloc(
-        (extra + 1) * sizeof(ASTNode*)
-    );
-
-    if (initializer != NULL) {
-        first->children = malloc(sizeof(ASTNode*));
-    }
-
-    if (!declaration->children ||
-        !declarations->children ||
-        (initializer != NULL && !first->children)) {
-        goto fail;
-    }
-
-    // A partir de aquí no se realizan asignaciones.
-    // Comienza la transferencia de propiedad.
-
-    if (initializer != NULL) {
-        first->children[0] = initializer;
-        first->child_count = 1;
-    }
-
-    declarations->children[0] = first;
-
-    if (extra > 0) {
-        memcpy(
-            declarations->children + 1,
-            additional_declarations->children,
-            extra * sizeof(ASTNode*)
-        );
-    }
-
-    declarations->child_count = (int)(extra + 1);
-
-    declaration->children[0] = type;
-    declaration->children[1] = declarations;
-    declaration->child_count = 2;
-
-    // La lista temporal entrega sus hijos.
     if (additional_declarations != NULL) {
-        free(additional_declarations->children);
-        additional_declarations->children = NULL;
-        additional_declarations->child_count = 0;
+        if (!move_children(declarations,
+                           additional_declarations)) {
+            goto fail;
+        }
+
         free_ast(additional_declarations);
     }
 
     return declaration;
 
 fail:
-    // Estos nodos todavía no poseen los argumentos.
-    // Sus contadores de hijos siguen en cero.
-    free_ast(declarations);
-    free_ast(first);
+    // Los argumentos originales siguen siendo del llamador.
+    declaration->children[0] = NULL;
+    first->child_count = 0;
+
     free_ast(declaration);
 
     return NULL;

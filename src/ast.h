@@ -110,7 +110,7 @@ ASTNode* create_postfix_node(
 
 
 // Funciones para crear nodos (evitan fugas de memoria)
-ASTNode* create_node(NodeType type, char* value);
+ASTNode* create_node(NodeType type, const char* value);
 ASTNode* create_binary_node(NodeType type, char* op, ASTNode* left, ASTNode* right);
 int add_child(ASTNode* parent, ASTNode* child);
 void free_ast(ASTNode* node);
