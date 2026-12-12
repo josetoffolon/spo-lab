@@ -101,7 +101,7 @@ int yyget_lineno(void* scanner);
 %token LPAREN RPAREN LBRACE RBRACE LBRACKET RBRACKET SEMICOLON COMMA
 %token INVALID
 
-%type <node> source sourceItem funcDef funcSignature argList argDef statement statementList block expr typeRef exprList optVarAssign varDeclTail
+%type <node> source sourceItem funcDef funcSignature argList argDef statement statementList block expr typeRef exprList optVarAssign varDeclTail argListItems exprListItems
 %type <dimension_count> arrayCommas
 
 %destructor { free($$); } <str>
@@ -251,36 +251,34 @@ funcSignature:
 
 argList:
     %empty {
-        ASTNode* list = create_list_node(
-            NODE_ARG_LIST, NULL
-        );
+        $$ = create_list_node(NODE_ARG_LIST, NULL);
 
-        if (list == NULL) {
+        if ($$ == NULL) {
             yyerror(scanner, ctx,
                 "Error de memoria al crear lista de argumentos");
             YYABORT;
         }
-
-        $$ = list;
     }
 
-    | argDef {
-        ASTNode* list = create_list_node(
-            NODE_ARG_LIST, $1
-        );
+    | argListItems {
+        $$ = $1;
+    }
+    ;
 
-        if (list == NULL) {
+argListItems:
+    argDef {
+        $$ = create_list_node(NODE_ARG_LIST, $1);
+
+        if ($$ == NULL) {
             free_ast($1);
 
             yyerror(scanner, ctx,
                 "Error de memoria al crear lista de argumentos");
             YYABORT;
         }
-
-        $$ = list;
     }
 
-    | argList COMMA argDef {
+    | argListItems COMMA argDef {
         if (!add_child($1, $3)) {
             free_ast($1);
             free_ast($3);
@@ -297,20 +295,7 @@ argList:
 
 argDef:
     IDENTIFIER {
-        ASTNode* argument = create_node(
-            NODE_IDENTIFIER, $1
-        );
-
-        if (argument == NULL) {
-            free($1);
-
-            yyerror(scanner, ctx,
-                "Error de memoria al crear argumento");
-            YYABORT;
-        }
-
-        free($1);
-        $$ = argument;
+        AST_BUILD_VALUE($$, NODE_IDENTIFIER, $1);
     }
 
     | typeRef IDENTIFIER {
@@ -398,23 +383,25 @@ exprList:
         }
     }
 
-    | expr {
-        ASTNode* list = create_list_node(
-            NODE_EXPR_LIST, $1
-        );
+    | exprListItems {
+        $$ = $1;
+    }
+    ;
 
-        if (list == NULL) {
+exprListItems:
+    expr {
+        $$ = create_list_node(NODE_EXPR_LIST, $1);
+
+        if ($$ == NULL) {
             free_ast($1);
 
             yyerror(scanner, ctx,
                 "Error de memoria al crear lista de expresiones");
             YYABORT;
         }
-
-        $$ = list;
     }
 
-    | exprList COMMA expr {
+    | exprListItems COMMA expr {
         if (!add_child($1, $3)) {
             free_ast($1);
             free_ast($3);
@@ -430,60 +417,34 @@ exprList:
 
 
 block:
-    LBRACE RBRACE {
-        $$ = create_node(NODE_BLOCK, NULL);
-
-        if ($$ == NULL) {
-            yyerror(
-                scanner,
-                ctx,
-                "Error de memoria al crear bloque vacio"
-            );
-            YYABORT;
-        }
-    }
-
-    | LBRACE statementList RBRACE {
+    LBRACE statementList RBRACE {
         $$ = $2;
     }
     ;
 
 
 statementList:
-    statement {
-        ASTNode* block = create_list_node(
-            NODE_BLOCK, $1
-        );
+    %empty {
+        $$ = create_list_node(NODE_BLOCK, NULL);
 
-        if (block == NULL) {
-            free_ast($1);
-
+        if ($$ == NULL) {
             yyerror(scanner, ctx,
                 "Error de memoria al crear bloque");
             YYABORT;
         }
-
-        $$ = block;
     }
 
-    
     | statementList statement {
-
         if (!add_child($1, $2)) {
             free_ast($1);
             free_ast($2);
 
-            yyerror(
-                scanner,
-                ctx,
-                "Error de memoria al agregar instruccion"
-            );
-
+            yyerror(scanner, ctx,
+                "Error de memoria al agregar instruccion");
             YYABORT;
         }
 
-    $$ = $1;
-
+        $$ = $1;
     }
     ;
 
@@ -779,20 +740,7 @@ typeRef:
     }
 
     | IDENTIFIER {
-        ASTNode* type_node = create_node(
-            NODE_IDENTIFIER, $1
-        );
-
-        if (type_node == NULL) {
-            free($1);
-
-            yyerror(scanner, ctx,
-                "Error de memoria al crear tipo personalizado");
-            YYABORT;
-        }
-
-        free($1);
-        $$ = type_node;
+        AST_BUILD_VALUE($$, NODE_IDENTIFIER, $1);
     }
 
     | typeRef LBRACKET arrayCommas RBRACKET {
