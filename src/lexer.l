@@ -5,44 +5,35 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Copia el texto del token.
+static int copy_token(
+    YYSTYPE* value,
+    const char* text,
+    int token,
+    ParseContext* ctx,
+    int line
+) {
+    value->str = strdup(text);
 
-/*
- * Duplica el texto de un token.
- * Devuelve NULL si falla la reserva de memoria.
- */
-static char* lexer_dup_text(const char* text) {
+    if (value->str == NULL) {
+        if (ctx != NULL) {
+            ctx->has_error = 1;
 
-    return strdup(text);
+            error_list_add(
+                ctx->errors,
+                line,
+                "Error de memoria en el lexer"
+            );
+        }
+
+        return 0;
+    }
+
+    return token;
 }
 
-/*
- * Copia el token y comunica los fallos al parser.
- *
- * En caso de error, devuelve 0 (EOF).
- * parse_text() rechazará el resultado porque
- * ctx->has_error queda activado.
- */
-#define RETURN_DUP_TOKEN(TOKEN) do {                  \
-    yylval->str = lexer_dup_text(yytext);             \
-                                                      \
-    if (yylval->str == NULL) {                        \
-        ParseContext* ctx = yyextra;                  \
-                                                      \
-        if (ctx != NULL) {                           \
-            ctx->has_error = 1;                      \
-            error_list_add(                           \
-                ctx->errors,                          \
-                yylineno,                            \
-                "Error de memoria en el lexer"       \
-            );                                        \
-        }                                             \
-                                                      \
-        return 0;                                     \
-    }                                                 \
-                                                      \
-    return (TOKEN);                                   \
-} while (0)
-
+#define RETURN_DUP_TOKEN(TOKEN) \
+    return copy_token(yylval, yytext, TOKEN, yyextra, yylineno)
 
 %}
 

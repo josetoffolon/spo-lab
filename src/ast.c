@@ -258,7 +258,7 @@ ASTNode* create_list_node(
 }
 
 ASTNode* create_var_declaration(ASTNode* type, const char* first_name, ASTNode* initializer, ASTNode* additional_declarations) {
-    
+
     if (type == NULL || first_name == NULL) {
         return NULL;
     }
