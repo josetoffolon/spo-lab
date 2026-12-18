@@ -29,10 +29,8 @@ typedef enum {
 
 typedef struct ASTNode {
     NodeType type;
-    char* value;            // Para identificadores, literales, operadores
-    struct ASTNode* left;
-    struct ASTNode* right;
-    struct ASTNode** children; // Para listas (argumentos, statements)
+    char* value;
+    struct ASTNode** children;
     int child_count;
 } ASTNode;
 
@@ -112,7 +110,7 @@ ASTNode* create_postfix_node(
 
 
 // Funciones para crear nodos (evitan fugas de memoria)
-ASTNode* create_node(NodeType type, char* value);
+ASTNode* create_node(NodeType type, const char* value);
 ASTNode* create_binary_node(NodeType type, char* op, ASTNode* left, ASTNode* right);
 int add_child(ASTNode* parent, ASTNode* child);
 void free_ast(ASTNode* node);
@@ -122,18 +120,6 @@ ASTNode* create_list_node(
     ASTNode* first_child
 );
 
-#ifdef AST_TEST_FAULT_INJECTION
-void ast_test_fail_next_create(void);
-#endif
-
-
-#ifdef AST_TEST_FAULT_INJECTION
-void ast_test_fail_next_plus(void);
-#endif
-
-#ifdef AST_TEST_FAULT_INJECTION
-void ast_test_fail_next_add_child(void);
-#endif
 
 
 #endif

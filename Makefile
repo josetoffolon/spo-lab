@@ -24,3 +24,21 @@ build/%.o: src/%.c
 
 clean:
 	rm -rf build
+
+TEST_OBJS = build/parser.tab.o \
+           build/lex.yy.o \
+           build/ast.o \
+           build/parser_module.o
+
+TEST_BINS = build/test_list_node \
+           build/test_move_children \
+           build/test_var_declaration \
+           build/test_parser_module
+
+build/test_%: tests/unit/test_%.c $(TEST_OBJS)
+	$(CC) $(CFLAGS) -o $@ $^
+
+test: $(TARGET) $(TEST_BINS)
+	sh tests/run_tests.sh
+
+.PHONY: all clean test
