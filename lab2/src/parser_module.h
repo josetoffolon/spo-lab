@@ -42,5 +42,6 @@ void free_parse_result(ParseResult* result);
 // --- Función para exportar el AST a formato DOT (Graphviz) ---
 // La incluimos aquí porque es parte del módulo (opcional)
 void ast_to_dot(ASTNode* root, FILE* out);
+void dot_print_node(const ASTNode* node, FILE* out, int* counter);
 
 #endif

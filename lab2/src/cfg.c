@@ -128,3 +128,46 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
 int construir_flujo(GrafoFuncion *grafo, const ASTNode *nodo, int destino) {
     return recorrer_nodo(grafo, nodo, destino, SIN_DESTINO);
 }
+
+int escribir_cfg_dot(FILE *archivo, const GrafoFuncion *grafo, int entrada) {
+    if (archivo == NULL || grafo == NULL || entrada < 0 ||
+        entrada >= grafo->cantidad_bloques) {
+        return 0;
+    }
+
+    fputs("digraph CFG {\n  inicio [label=\"Inicio\", shape=oval];\n", archivo);
+    fprintf(archivo, "  inicio -> b%d;\n", entrada);
+
+    int contador_ast = 0;
+
+    for (int i = 0; i < grafo->cantidad_bloques; i++) {
+        const BloqueCFG *bloque = &grafo->bloques[i];
+        int condicion = bloque->siguiente_falso != SIN_DESTINO;
+
+        if (bloque->operacion == NULL) {
+            fprintf(archivo, "  b%d [label=\"Salida\", shape=oval];\n", i);
+            continue;
+        }
+
+        fprintf(archivo, "  b%d [label=\"%s %d\", shape=%s];\n", i,
+                condicion ? "Condicion" : "Bloque", i,
+                condicion ? "diamond" : "box");
+
+        /* Línea punteada entre el bloque y su árbol de operaciones. */
+        fprintf(archivo, "  b%d -> n%d [style=dotted, arrowhead=none];\n",
+                i, contador_ast);
+        dot_print_node(bloque->operacion, archivo, &contador_ast);
+
+        if (condicion) {
+            fprintf(archivo, "  b%d -> b%d [label=\"V\"];\n",
+                    i, bloque->siguiente);
+            fprintf(archivo, "  b%d -> b%d [label=\"F\"];\n",
+                    i, bloque->siguiente_falso);
+        } else if (bloque->siguiente != SIN_DESTINO) {
+            fprintf(archivo, "  b%d -> b%d;\n", i, bloque->siguiente);
+        }
+    }
+
+    fputs("}\n", archivo);
+    return !ferror(archivo);
+}

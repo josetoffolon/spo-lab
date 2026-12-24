@@ -26,5 +26,6 @@ typedef struct {
 int agregar_bloque(GrafoFuncion *grafo, const ASTNode *operacion);
 void liberar_grafo(GrafoFuncion *grafo);
 int construir_flujo(GrafoFuncion *grafo, const ASTNode *nodo, int destino);
+int escribir_cfg_dot(FILE *archivo, const GrafoFuncion *grafo, int entrada);
 
 #endif

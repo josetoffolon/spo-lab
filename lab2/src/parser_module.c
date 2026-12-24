@@ -202,7 +202,7 @@ static void dot_print_escaped(FILE* out, const char* text) {
     }
 }
 
-static void dot_print_node(ASTNode* node, FILE* out, int* counter) {
+void dot_print_node(const ASTNode* node, FILE* out, int* counter) {
     if (node == NULL) {
         return;
     }
