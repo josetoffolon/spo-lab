@@ -173,72 +173,73 @@ static int exportar_funciones(ParseResult *resultado, const char *ruta) {
     return 0;
 }
 
-int main(int argc, char** argv) {
-    if (argc != 3) {
-        fprintf(stderr,
-            "Uso: %s <archivo_entrada> <archivo_salida.dot>\n   o: %s --cfg <archivo_entrada>\n",
-            argv[0], argv[0]
-        );
+typedef struct {
+    const char *ruta;
+    ParseResult analisis;
+} ArchivoFuente;
 
+static int analizar_archivo(ArchivoFuente *archivo) {
+    char *texto = read_file_block(archivo->ruta);
+    if (texto == NULL) {
+        fprintf(stderr, "Error: no se pudo leer '%s'\n", archivo->ruta);
         return 1;
     }
 
-    int modo_cfg = strcmp(argv[1], "--cfg") == 0;
-    const char *ruta = modo_cfg ? argv[2] : argv[1];
-    char* source = read_file_block(ruta);
+    archivo->analisis = parse_text(texto);
+    free(texto);
 
-    if (source == NULL) {
-        fprintf(stderr,
-            "Error: no se pudo leer '%s'\n",
-            ruta
-        );
+    if (archivo->analisis.errors == NULL) {
+        fprintf(stderr, "%s: no se pudo crear la lista de errores\n", archivo->ruta);
+        return 1;
+    }
+    if (archivo->analisis.root == NULL || archivo->analisis.errors->count > 0) {
+        fprintf(stderr, "%s: ", archivo->ruta);
+        if (archivo->analisis.errors->count > 0)
+            print_errors(archivo->analisis.errors);
+        else
+            fputs("no se pudo completar el análisis\n", stderr);
+        return 2;
+    }
+    return 0;
+}
 
+int main(int argc, char **argv) {
+    int modo_cfg = argc > 1 && strcmp(argv[1], "--cfg") == 0;
+    if (argc < 3 || (!modo_cfg && argc != 3)) {
+        fprintf(stderr, "Uso: %s entrada salida.dot\n", argv[0]);
+        fprintf(stderr, "  o: %s --cfg archivo1 [archivo2 ...]\n", argv[0]);
         return 1;
     }
 
-    ParseResult result = parse_text(source);
+    int cantidad = modo_cfg ? argc - 2 : 1;
+    ArchivoFuente *archivos = calloc((size_t)cantidad, sizeof *archivos);
+    if (archivos == NULL) {
+        fputs("Memoria insuficiente\n", stderr);
+        return 1;
+    }
 
-    free(source);
+    int estado = 0;
+    int leidos = 0;
+    for (int i = 0; i < cantidad && estado == 0; i++) {
+        archivos[i].ruta = modo_cfg ? argv[i + 2] : argv[1];
+        estado = analizar_archivo(&archivos[i]);
+        leidos++;
+    }
 
-    int exit_code = 0;
-
-    if (result.errors == NULL) {
-        fprintf(stderr,
-            "Error: no se pudo crear la lista de errores\n"
-        );
-
-        exit_code = 1;
-
-    } else if (result.root == NULL ||
-               result.errors->count > 0) {
-
-        if (modo_cfg) fprintf(stderr, "%s: ", ruta);
-        print_errors(result.errors);
-
-        if (result.errors->count == 0) {
-            fprintf(stderr,
-                "Error: no se pudo completar el analisis\n"
-            );
+    for (int i = 0; i < cantidad && estado == 0; i++) {
+        if (modo_cfg) {
+            estado = exportar_funciones(&archivos[i].analisis, archivos[i].ruta);
+        } else if (write_dot(archivos[i].analisis.root, argv[2])) {
+            printf("AST generado en: %s\n", argv[2]);
+        } else {
+            fprintf(stderr, "Error: no se pudo escribir '%s'\n", argv[2]);
+            estado = 1;
         }
-
-        exit_code = 2;
-
-    } else if (modo_cfg) {
-        exit_code = exportar_funciones(&result, ruta);
-
-    } else if (!write_dot(result.root, argv[2])) {
-        fprintf(stderr,
-            "Error: no se pudo escribir '%s'\n",
-            argv[2]
-        );
-
-        exit_code = 1;
-
-    } else {
-        printf("AST generado en: %s\n", argv[2]);
     }
 
-    free_parse_result(&result);
-
-    return exit_code;
+    for (int i = 0; i < leidos; i++) {
+        free_parse_result(&archivos[i].analisis);
+    }
+    free(archivos);
+    return estado;
 }
