@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "cfg.h"
+#include <string.h>
 #include "parser_module.h"
 
 static void probar_break_anidado(void) {
@@ -37,17 +38,37 @@ static void probar_break_anidado(void) {
 }
 
 static void probar_break_fuera_de_ciclo(void) {
-    ParseResult resultado = parse_text("main() { break; }");
+    const char *codigo =
+        "main() {\n"          /* línea 1 */
+        "    int x = 0;\n"    /* línea 2 */
+        "    break\n"         /* línea 3 */
+        "    ;\n"             /* línea 4 */
+        "}\n";
+
+    ParseResult resultado = parse_text(codigo);
     assert(resultado.root && resultado.root->child_count == 1);
+    assert(resultado.errors && resultado.errors->count == 0);
+
     const ASTNode *funcion = resultado.root->children[0];
     const ASTNode *cuerpo = funcion->children[funcion->child_count - 1];
 
-    GrafoFuncion grafo = {.funcion = funcion};
+    GrafoFuncion grafo = {
+        .archivo = "ejemplo.txt",
+        .funcion = funcion,
+        .errores = resultado.errors
+    };
+
     int salida = agregar_bloque(&grafo, NULL);
     assert(salida != SIN_DESTINO);
-    int entrada = construir_flujo(&grafo, cuerpo, salida);
+    assert(construir_flujo(&grafo, cuerpo, salida) == SIN_DESTINO);
+    assert(grafo.errores->count == 1);
 
-    assert(entrada == SIN_DESTINO);
+    const ParseError *error = grafo.errores->head;
+    assert(error != NULL);
+    assert(error->line == 3);
+    assert(strcmp(error->message, "break fuera de un ciclo") == 0);
+
+    printf("%s:%d: %s\n", grafo.archivo, error->line, error->message);
 
     liberar_grafo(&grafo);
     free_parse_result(&resultado);

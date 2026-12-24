@@ -32,6 +32,7 @@ typedef struct ASTNode {
     char* value;
     struct ASTNode** children;
     int child_count;
+    int linea;
 } ASTNode;
 
 int move_children(ASTNode* destination, ASTNode* source);

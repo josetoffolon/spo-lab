@@ -58,7 +58,10 @@ ID       [a-zA-Z_][a-zA-Z0-9_]*
 "else"              { return ELSE; }
 "while"             { return WHILE; }
 "do"                { return DO; }
-"break"             { return BREAK; }
+"break" {
+    yylval->linea = yylineno;
+    return BREAK;
+}
 "bool"              { return KW_BOOL; }
 "byte"              { return KW_BYTE; }
 "int"               { return KW_INT; }

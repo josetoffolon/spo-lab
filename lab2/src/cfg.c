@@ -96,6 +96,7 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
 
         if (nodo->type == NODE_BREAK) {
         if (salida_ciclo == SIN_DESTINO) {
+            error_list_add(grafo->errores, nodo->linea, "break fuera de un ciclo");
             return SIN_DESTINO;
         }
         destino = salida_ciclo;

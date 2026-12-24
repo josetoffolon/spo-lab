@@ -2,6 +2,7 @@
 #define CFG_H
 
 #include "ast.h"
+#include "parser_module.h"
 
 /* Los destinos son índices en el arreglo de bloques. */
 enum {
@@ -19,6 +20,7 @@ typedef struct {
     const ASTNode *funcion;
     BloqueCFG *bloques;
     int cantidad_bloques;
+    ErrorList *errores;
 } GrafoFuncion;
 
 int agregar_bloque(GrafoFuncion *grafo, const ASTNode *operacion);

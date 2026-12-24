@@ -89,6 +89,7 @@ int yyget_lineno(void* scanner);
     char* str;
     ASTNode* node;
     int dimension_count;
+    int linea;
 }
 
 /* Este bloque se inserta en parser.tab.h DESPUÉS de definir YYSTYPE */
@@ -101,7 +102,8 @@ int yyget_lineno(void* scanner);
 %token <str> OP_EQ OP_NEQ OP_LE OP_GE OP_AND OP_OR OP_PLUS OP_MINUS OP_MUL OP_DIV OP_MOD OP_ASSIGN OP_LT OP_GT OP_NOT
 %token <str> OP_BIT_AND OP_BIT_OR OP_BIT_XOR OP_BIT_NOT
 %token <str> OP_SHL OP_SHR
-%token IF ELSE WHILE DO BREAK
+%token IF ELSE WHILE DO
+%token <linea> BREAK
 %token KW_BOOL KW_BYTE KW_INT KW_UINT KW_LONG KW_ULONG KW_CHAR KW_STRING
 %token LPAREN RPAREN LBRACE RBRACE LBRACKET RBRACKET SEMICOLON COMMA
 %token INVALID
@@ -531,6 +533,7 @@ statement:
             );
             YYABORT;
         }
+        $$->linea = $1;
     }
     | expr SEMICOLON { $$ = $1; }
     | typeRef IDENTIFIER optVarAssign varDeclTail SEMICOLON {
