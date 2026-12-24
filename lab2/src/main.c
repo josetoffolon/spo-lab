@@ -1,3 +1,6 @@
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#include "cfg.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -97,22 +100,97 @@ static int write_dot(ASTNode* root, const char* filename) {
     return !write_error && close_result == 0;
 }
 
+/* Guarda un CFG al lado del archivo fuente. */
+static int guardar_cfg(const GrafoFuncion *grafo, int entrada) {
+    const char *nombre = grafo->funcion->value;
+    int longitud = snprintf(NULL, 0, "%s.%s.dot", grafo->archivo, nombre);
+    if (longitud < 0) return 0;
+
+    char *ruta = malloc((size_t)longitud + 1);
+    if (ruta == NULL) return 0;
+    sprintf(ruta, "%s.%s.dot", grafo->archivo, nombre);
+
+    char *temporal = malloc((size_t)longitud + sizeof ".XXXXXX");
+    if (temporal == NULL) {
+        free(ruta);
+        return 0;
+    }
+    sprintf(temporal, "%s.XXXXXX", ruta);
+    int descriptor = mkstemp(temporal);
+    int correcto = 0;
+    if (descriptor >= 0) {
+        FILE *archivo = fdopen(descriptor, "w");
+        if (archivo != NULL) {
+            correcto = escribir_cfg_dot(archivo, grafo, entrada);
+            if (fclose(archivo) != 0) correcto = 0;
+            if (correcto) correcto = rename(temporal, ruta) == 0;
+        } else {
+            close(descriptor);
+        }
+        if (!correcto) remove(temporal);
+    }
+    if (correcto) printf("CFG generado en: %s\n", ruta);
+    else fprintf(stderr, "Error al escribir %s\n", ruta);
+    free(temporal);
+    free(ruta);
+    return correcto;
+}
+
+static int exportar_funciones(ParseResult *resultado, const char *ruta) {
+    for (int i = 0; i < resultado->root->child_count; i++) {
+        const ASTNode *funcion = resultado->root->children[i];
+        if (funcion->type != NODE_FUNC_DEF || funcion->child_count == 0) continue;
+
+        const ASTNode *cuerpo = funcion->children[funcion->child_count - 1];
+        if (cuerpo->type != NODE_BLOCK) continue; /* Prototipo sin cuerpo. */
+
+        for (int j = 0; j < i; j++) {
+            const ASTNode *anterior = resultado->root->children[j];
+            if (anterior->type == NODE_FUNC_DEF && anterior->child_count > 0 &&
+                anterior->children[anterior->child_count - 1]->type == NODE_BLOCK &&
+                strcmp(anterior->value, funcion->value) == 0) {
+                fprintf(stderr, "%s: función duplicada: %s\n", ruta, funcion->value);
+                return 2;
+            }
+        }
+        GrafoFuncion grafo = {.archivo = ruta, .funcion = funcion, .errores = resultado->errors};
+        int salida = agregar_bloque(&grafo, NULL);
+        int entrada = construir_flujo(&grafo, cuerpo, salida);
+        if (entrada == SIN_DESTINO) {
+            liberar_grafo(&grafo);
+            if (resultado->errors->count > 0) {
+                fprintf(stderr, "%s (%s): ", ruta, funcion->value);
+                print_errors(resultado->errors);
+                return 2;
+            }
+            fprintf(stderr, "%s: no se pudo construir el CFG de %s\n", ruta, funcion->value);
+            return 1;
+        }
+        int correcto = guardar_cfg(&grafo, entrada);
+        liberar_grafo(&grafo);
+        if (!correcto) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc != 3) {
         fprintf(stderr,
-            "Uso: %s <archivo_entrada> <archivo_salida.dot>\n",
-            argv[0]
+            "Uso: %s <archivo_entrada> <archivo_salida.dot>\n   o: %s --cfg <archivo_entrada>\n",
+            argv[0], argv[0]
         );
 
         return 1;
     }
 
-    char* source = read_file_block(argv[1]);
+    int modo_cfg = strcmp(argv[1], "--cfg") == 0;
+    const char *ruta = modo_cfg ? argv[2] : argv[1];
+    char* source = read_file_block(ruta);
 
     if (source == NULL) {
         fprintf(stderr,
             "Error: no se pudo leer '%s'\n",
-            argv[1]
+            ruta
         );
 
         return 1;
@@ -134,6 +212,7 @@ int main(int argc, char** argv) {
     } else if (result.root == NULL ||
                result.errors->count > 0) {
 
+        if (modo_cfg) fprintf(stderr, "%s: ", ruta);
         print_errors(result.errors);
 
         if (result.errors->count == 0) {
@@ -143,6 +222,9 @@ int main(int argc, char** argv) {
         }
 
         exit_code = 2;
+
+    } else if (modo_cfg) {
+        exit_code = exportar_funciones(&result, ruta);
 
     } else if (!write_dot(result.root, argv[2])) {
         fprintf(stderr,
