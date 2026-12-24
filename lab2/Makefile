@@ -35,6 +35,11 @@ TEST_BINS = build/test_list_node \
            build/test_var_declaration \
            build/test_parser_module
 
+TEST_OBJS += build/cfg.o
+TEST_BINS += build/test_cfg_while build/test_cfg_if build/test_cfg_do_while build/test_cfg_break
+
+build/cfg.o: src/cfg.h src/ast.h
+
 build/test_%: tests/unit/test_%.c $(TEST_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^
 
