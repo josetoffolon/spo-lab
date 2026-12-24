@@ -1,0 +1,8 @@
+int main() {
+    Patient patient;
+    Patient[] patients;
+    Patient[,] matrix;
+
+    patients[0] = patient;
+    matrix[1, 2] = patient;
+}
