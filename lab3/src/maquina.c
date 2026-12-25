@@ -1,5 +1,7 @@
 #include "maquina.h"
 #include <stdlib.h>
+#include <stdio.h>
+#include <inttypes.h>
 
 const char *ejecutar(Maquina *maquina) {
     if (!maquina || !maquina->codigo || !maquina->cantidad_codigo ||
@@ -45,6 +47,13 @@ const char *ejecutar(Maquina *maquina) {
                         altura--;
                         pila[altura-1].numero = (int32_t)resta;
                     }
+                }
+                break;
+            case ESCRIBIR:
+                if (!altura) error = "Pila vacia";
+                else {
+                    Valor puerto = pila[--altura];
+                    if (printf("%" PRId32 "\n", puerto.numero) < 0) error = "Error de salida";
                 }
                 break;
             case FIN:

@@ -1,14 +1,22 @@
 CFLAGS = -std=c11 -Wall -Wextra -Werror
 .PHONY: all test clean
 
-all: build/test_maquina
+all: build/test_maquina build/vm21
 
 build/test_maquina: src/maquina.c src/maquina.h tests/test_maquina.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) -Isrc src/maquina.c tests/test_maquina.c -o $@
 
-test: build/test_maquina
+build/vm21: src/modulo.c src/maquina.c src/maquina.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Isrc src/maquina.c src/modulo.c -o $@
+
+test: build/test_maquina build/vm21
 	./build/test_maquina
+	./build/vm21 ensamblar ejemplos/resta.asm build/resta.bin
+	./build/vm21 ejecutar build/resta.bin > build/resta.txt
+	printf '2\n' | cmp - build/resta.txt
+	@echo "Ensamblador y ejecucion binaria: OK"
 
 clean:
 	rm -rf build

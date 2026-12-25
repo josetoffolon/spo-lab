@@ -11,7 +11,7 @@ typedef struct {
     int32_t numero;
 } Valor;
 
-typedef enum { CONSTANTE, CARGAR, GUARDAR, RESTAR, FIN } Operacion;
+typedef enum { CONSTANTE, CARGAR, GUARDAR, RESTAR, FIN, ESCRIBIR } Operacion;
 
 typedef struct {
     Operacion operacion;
