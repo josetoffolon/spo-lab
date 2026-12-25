@@ -1,0 +1,101 @@
+architecture VM21 {
+registers:
+    storage ip[16];
+    storage sp[16];
+    storage resultado[8];
+    storage derecho[8];
+    storage salida[8];
+    storage contador[8];
+    storage prueba[16];
+    storage avance[16];
+    view cero = prueba[8..8];
+
+memory:
+    range pram [0x0000 .. 0xffff] {
+        cell = 8;
+        endianess = little-endian;
+        granularity = 0;
+    }
+    range cram [0x0000 .. 0xffff] {
+        cell = 8;
+        endianess = little-endian;
+        granularity = 0;
+    }
+    range dram [0x0000 .. 0xffff] {
+        cell = 8;
+        endianess = little-endian;
+        granularity = 0;
+    }
+
+instructions:
+    encode direccion field = immediate[16];
+
+    instruction inicio = { 00000000 } {
+        sp = 0;
+        ip = ip + 1;
+    };
+    instruction constante = { 00000001, direccion as pos } {
+        dram:1[sp] = cram:1[pos];
+        sp = sp + 1;
+        ip = ip + 3;
+    };
+    instruction sub = { 00000010 } {
+        sp = sp - 1;
+        derecho = dram:1[sp];
+        sp = sp - 1;
+        resultado = dram:1[sp] - derecho;
+        dram:1[sp] = resultado;
+        sp = sp + 1;
+        ip = ip + 1;
+    };
+    // Conserva el contador original en la pila al probar una copia.
+    instruction duplicar = { 00000100 } {
+        sp = sp - 1;
+        contador = dram:1[sp];
+        sp = sp + 1;
+        dram:1[sp] = contador;
+        sp = sp + 1;
+        ip = ip + 1;
+    };
+    instruction salto = { 00000101, direccion as pos } {
+        ip = pos;
+    };
+    instruction saltocero = { 00000110, direccion as pos } {
+        sp = sp - 1;
+        prueba = dram:1[sp];
+        // Para un byte de 0 a 255, solo 0 - 1 activa el bit 8.
+        prueba = prueba - 1;
+        avance = ip + 3;
+        // cero = 0: continuar; cero = 1: tomar el destino.
+        ip = avance + (pos - avance) * cero;
+    };
+    instruction cargar = { 00000111, direccion as pos } {
+        dram:1[sp] = dram:1[pos];
+        sp = sp + 1;
+        ip = ip + 3;
+    };
+    instruction guardar = { 00001000, direccion as pos } {
+        sp = sp - 1;
+        dram:1[pos] = dram:1[sp];
+        ip = ip + 3;
+    };
+    instruction escribir = { 00001001 } {
+        sp = sp - 1;
+        salida = dram:1[sp];
+        ip = ip + 1;
+    };
+    instruction fin = { 00000011 } {
+    };
+
+mnemonics:
+    mnemonic inicio();
+    mnemonic constante(pos) "{1}";
+    mnemonic sub();
+    mnemonic duplicar();
+    mnemonic salto(pos) "{1}";
+    mnemonic saltocero(pos) "{1}";
+    mnemonic cargar(pos) "{1}";
+    mnemonic guardar(pos) "{1}";
+    mnemonic escribir();
+    mnemonic fin();
+}

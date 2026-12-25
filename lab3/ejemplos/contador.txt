@@ -1,0 +1,8 @@
+main() {
+    x = 3;
+    while (x) {
+        escribir(x);
+        x = x - 1;
+    }
+    escribir(x);
+}

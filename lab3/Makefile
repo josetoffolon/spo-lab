@@ -24,3 +24,11 @@ test: build/test_maquina build/vm21
 
 clean:
 	rm -rf build
+
+# Reutilizar el parser y los bloques del laboratorio 2.
+LAB2_OBJ = $(addprefix ../lab2/build/,parser.tab.o lex.yy.o ast.o parser_module.o cfg.o)
+.PHONY: generar
+generar:
+	$(MAKE) -C ../lab2 -j1 all
+	@mkdir -p build
+	$(CC) $(CFLAGS) -I../lab2/src src/generar.c $(LAB2_OBJ) -o build/generar
