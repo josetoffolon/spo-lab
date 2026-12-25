@@ -21,7 +21,24 @@ typedef struct {
     BloqueCFG *bloques;
     int cantidad_bloques;
     ErrorList *errores;
+    int entrada;
 } GrafoFuncion;
+
+typedef struct {
+    const char *ruta;
+    ParseResult analisis;
+} ArchivoFuente;
+
+/* El resultado posee los bloques y los errores de cada función.
+ * Las rutas y los AST se toman prestados de las entradas ya analizadas. */
+typedef struct {
+    GrafoFuncion *funciones;
+    size_t cantidad;
+    int estado; /* 0: éxito, 1: fallo interno, 2: error de programa. */
+} ResultadoAnalisis;
+
+ResultadoAnalisis analizar_programa(const ArchivoFuente *archivos, size_t cantidad);
+void liberar_resultado_analisis(ResultadoAnalisis *resultado);
 
 int agregar_bloque(GrafoFuncion *grafo, const ASTNode *operacion);
 void liberar_grafo(GrafoFuncion *grafo);

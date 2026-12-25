@@ -143,11 +143,6 @@ static int guardar_cfg(const GrafoFuncion *grafo, int entrada, const char *direc
     return correcto;
 }
 
-typedef struct {
-    const char *ruta;
-    ParseResult analisis;
-} ArchivoFuente;
-
 /* Los identificadores del lenguaje solo contienen letras, dígitos y "_". */
 static void escribir_llamadas(FILE *archivo, const char *origen, const ASTNode *nodo) {
     if (nodo == NULL) return;
@@ -162,68 +157,11 @@ static void escribir_llamadas(FILE *archivo, const char *origen, const ASTNode *
     }
 }
 
-static int exportar_funcion(ParseResult *resultado, const char *ruta,
-                           const ASTNode *funcion, FILE *llamadas, const char *directorio) {
-    const ASTNode *cuerpo = funcion->children[funcion->child_count - 1];
-    GrafoFuncion grafo = {.archivo = ruta, .funcion = funcion, .errores = resultado->errors};
-    int salida = agregar_bloque(&grafo, NULL);
-    int entrada = construir_flujo(&grafo, cuerpo, salida);
-    if (entrada == SIN_DESTINO) {
-        liberar_grafo(&grafo);
-        if (resultado->errors->count > 0) {
-            fprintf(stderr, "%s (%s): ", ruta, funcion->value);
-            print_errors(resultado->errors);
-            return 2;
-        }
-        fprintf(stderr, "%s: no se pudo construir el CFG de %s\n", ruta, funcion->value);
-        return 1;
-    }
-    int correcto = guardar_cfg(&grafo, entrada, directorio);
-    if (correcto) {
-        fprintf(llamadas, "  \"%s\";\n", funcion->value);
-        for (int i = 0; i < grafo.cantidad_bloques; i++) {
-            escribir_llamadas(llamadas, funcion->value, grafo.bloques[i].operacion);
-        }
-    }
-    liberar_grafo(&grafo);
-    return correcto && !ferror(llamadas) ? 0 : 1;
-}
-
-static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad, const char *directorio) {
-    const char *base = archivos[0].ruta;
-    /* Reunimos solo las definiciones: un prototipo no tiene flujo. */
-    typedef struct {
-        ArchivoFuente *archivo;
-        const ASTNode *funcion;
-    } Definicion;
-
-    size_t capacidad = 0;
-    for (int i = 0; i < cantidad; i++) {
-        size_t elementos = (size_t)archivos[i].analisis.root->child_count;
-        if (elementos > SIZE_MAX / sizeof(Definicion) - capacidad) return 1;
-        capacidad += elementos;
-    }
-    Definicion *definiciones = calloc(capacidad ? capacidad : 1, sizeof *definiciones);
-    if (definiciones == NULL) return 1;
-    size_t total = 0;
-
-    for (int i = 0; i < cantidad; i++) {
-        const ASTNode *raiz = archivos[i].analisis.root;
-        for (int j = 0; j < raiz->child_count; j++) {
-            const ASTNode *funcion = raiz->children[j];
-            if (funcion->type != NODE_FUNC_DEF || funcion->child_count == 0 ||
-                funcion->children[funcion->child_count - 1]->type != NODE_BLOCK) continue;
-            for (size_t k = 0; k < total; k++) {
-                if (strcmp(definiciones[k].funcion->value, funcion->value) == 0) {
-                    fprintf(stderr, "%s: función duplicada: %s (antes en %s)\n",
-                            archivos[i].ruta, funcion->value, definiciones[k].archivo->ruta);
-                    free(definiciones);
-                    return 2;
-                }
-            }
-            definiciones[total++] = (Definicion){&archivos[i], funcion};
-            if (strcmp(funcion->value, "main") == 0) base = archivos[i].ruta;
-        }
+static int exportar_programa_cfg(const ResultadoAnalisis *resultado, const char *base,
+                                 const char *directorio) {
+    for (size_t i = 0; i < resultado->cantidad; i++) {
+        const GrafoFuncion *grafo = &resultado->funciones[i];
+        if (strcmp(grafo->funcion->value, "main") == 0) base = grafo->archivo;
     }
 
     /* El guion evita colisiones con el DOT de una función llamada "llamadas". */
@@ -238,10 +176,16 @@ static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad, const ch
             if (salida) {
                 fputs("strict digraph Llamadas {\n", salida);
                 estado = 0;
-                for (size_t i = 0; i < total && estado == 0; i++) {
-                    ArchivoFuente *archivo = definiciones[i].archivo;
-                    estado = exportar_funcion(&archivo->analisis, archivo->ruta,
-                                              definiciones[i].funcion, salida, directorio);
+                for (size_t i = 0; i < resultado->cantidad && estado == 0; i++) {
+                    const GrafoFuncion *grafo = &resultado->funciones[i];
+                    if (!guardar_cfg(grafo, grafo->entrada, directorio)) {
+                        estado = 1;
+                        break;
+                    }
+                    fprintf(salida, "  \"%s\";\n", grafo->funcion->value);
+                    for (int j = 0; j < grafo->cantidad_bloques; j++) {
+                        escribir_llamadas(salida, grafo->funcion->value, grafo->bloques[j].operacion);
+                    }
                 }
                 fputs("}\n", salida);
                 if (ferror(salida) && estado == 0) estado = 1;
@@ -257,7 +201,6 @@ static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad, const ch
     if (estado == 1) fputs("No se pudo completar la exportación de los grafos\n", stderr);
     free(temporal);
     free(ruta);
-    free(definiciones);
     return estado;
 }
 
@@ -324,7 +267,21 @@ int main(int argc, char **argv) {
 
     if (estado == 0) {
         if (modo_cfg) {
-            estado = exportar_programa_cfg(archivos, cantidad, directorio);
+            ResultadoAnalisis resultado = analizar_programa(archivos, (size_t)cantidad);
+            estado = resultado.estado;
+            if (estado == 0) {
+                estado = exportar_programa_cfg(&resultado, archivos[0].ruta, directorio);
+            } else {
+                for (size_t i = 0; i < resultado.cantidad; i++) {
+                    GrafoFuncion *grafo = &resultado.funciones[i];
+                    if (grafo->errores && grafo->errores->count > 0) {
+                        fprintf(stderr, "%s (%s): ", grafo->archivo, grafo->funcion->value);
+                        print_errors(grafo->errores);
+                    }
+                }
+                if (estado == 1) fputs("No se pudo completar el análisis CFG\n", stderr);
+            }
+            liberar_resultado_analisis(&resultado);
         } else if (write_dot(archivos[0].analisis.root, argv[2])) {
             printf("AST generado en: %s\n", argv[2]);
         } else {

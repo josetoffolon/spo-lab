@@ -1,5 +1,7 @@
 #include "cfg.h"
 #include <limits.h>
+#include <stdint.h>
+#include <string.h>
 #include <stdlib.h>
 
 int agregar_bloque(GrafoFuncion *grafo, const ASTNode *operacion) {
@@ -170,4 +172,75 @@ int escribir_cfg_dot(FILE *archivo, const GrafoFuncion *grafo, int entrada) {
 
     fputs("}\n", archivo);
     return !ferror(archivo);
+}
+
+
+ResultadoAnalisis analizar_programa(const ArchivoFuente *archivos, size_t cantidad) {
+    ResultadoAnalisis resultado = {0};
+    size_t capacidad = 0;
+    for (size_t i = 0; i < cantidad; i++) {
+        if (!archivos || !archivos[i].ruta || !archivos[i].analisis.root) {
+            resultado.estado = 1;
+            return resultado;
+        }
+        size_t elementos = (size_t)archivos[i].analisis.root->child_count;
+        if (elementos > SIZE_MAX / sizeof(GrafoFuncion) - capacidad) {
+            resultado.estado = 1;
+            return resultado;
+        }
+        capacidad += elementos;
+    }
+    if (capacidad == 0) return resultado;
+    resultado.funciones = calloc(capacidad, sizeof *resultado.funciones);
+    if (!resultado.funciones) {
+        resultado.estado = 1;
+        return resultado;
+    }
+
+    for (size_t i = 0; i < cantidad; i++) {
+        const ASTNode *raiz = archivos[i].analisis.root;
+        for (int j = 0; j < raiz->child_count; j++) {
+            const ASTNode *funcion = raiz->children[j];
+            if (funcion->type != NODE_FUNC_DEF || funcion->child_count == 0) continue;
+            const ASTNode *cuerpo = funcion->children[funcion->child_count - 1];
+            if (cuerpo->type != NODE_BLOCK) continue;
+
+            size_t indice = resultado.cantidad++;
+            GrafoFuncion *grafo = &resultado.funciones[indice];
+            grafo->funcion = funcion;
+            grafo->archivo = archivos[i].ruta;
+            grafo->entrada = SIN_DESTINO;
+            grafo->errores = error_list_create();
+            if (!grafo->errores) {
+                resultado.estado = 1;
+                return resultado;
+            }
+            size_t k = 0;
+            while (k < indice && strcmp(resultado.funciones[k].funcion->value, funcion->value) != 0) k++;
+            if (k < indice) {
+                error_list_add(grafo->errores, funcion->linea, "función duplicada");
+            } else {
+                int salida = agregar_bloque(grafo, NULL);
+                grafo->entrada = construir_flujo(grafo, cuerpo, salida);
+            }
+            if (grafo->entrada == SIN_DESTINO) {
+                if (grafo->errores->count == 0) {
+                    resultado.estado = 1;
+                    return resultado;
+                }
+                resultado.estado = 2;
+            }
+        }
+    }
+    return resultado;
+}
+
+void liberar_resultado_analisis(ResultadoAnalisis *resultado) {
+    if (!resultado) return;
+    for (size_t i = 0; i < resultado->cantidad; i++) {
+        error_list_free(resultado->funciones[i].errores);
+        liberar_grafo(&resultado->funciones[i]);
+    }
+    free(resultado->funciones);
+    *resultado = (ResultadoAnalisis){0};
 }
