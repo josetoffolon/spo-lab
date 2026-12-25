@@ -119,6 +119,9 @@ status=$?
 report "Null byte in source" "$?"
 
 echo ""
+sh tests/test_grafo_llamadas.sh
+report "Grafo global de llamadas" "$?"
+
 echo "=========================="
 echo "Total: $((passed + failed))"
 echo "Passed: $passed"
