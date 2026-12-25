@@ -122,6 +122,9 @@ echo ""
 sh tests/test_grafo_llamadas.sh
 report "Grafo global de llamadas" "$?"
 
+sh tests/test_directorio_salida.sh
+report "Directorio de salida CFG" "$?"
+
 echo "=========================="
 echo "Total: $((passed + failed))"
 echo "Passed: $passed"

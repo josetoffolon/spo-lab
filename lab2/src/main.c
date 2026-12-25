@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <unistd.h>
+#include <sys/stat.h>
 #include "cfg.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,17 +101,23 @@ static int write_dot(ASTNode* root, const char* filename) {
     return !write_error && close_result == 0;
 }
 
-/* Guarda un CFG al lado del archivo fuente. */
-static int guardar_cfg(const GrafoFuncion *grafo, int entrada) {
-    const char *nombre = grafo->funcion->value;
-    int longitud = snprintf(NULL, 0, "%s.%s.dot", grafo->archivo, nombre);
-    if (longitud < 0) return 0;
+/* Conserva la ruta fuente por defecto; con --out usa solo el nombre del archivo. */
+static char *ruta_dot(const char *directorio, const char *fuente, const char *nombre) {
+    const char *barra = strrchr(fuente, '/');
+    const char *base = directorio && barra ? barra + 1 : fuente;
+    const char *prefijo = directorio ? directorio : "";
+    const char *separador = directorio ? "/" : "";
+    int largo = snprintf(NULL, 0, "%s%s%s.%s.dot", prefijo, separador, base, nombre);
+    if (largo < 0) return NULL;
+    char *ruta = malloc((size_t)largo + 1);
+    if (ruta) snprintf(ruta, (size_t)largo + 1, "%s%s%s.%s.dot", prefijo, separador, base, nombre);
+    return ruta;
+}
 
-    char *ruta = malloc((size_t)longitud + 1);
+static int guardar_cfg(const GrafoFuncion *grafo, int entrada, const char *directorio) {
+    char *ruta = ruta_dot(directorio, grafo->archivo, grafo->funcion->value);
     if (ruta == NULL) return 0;
-    sprintf(ruta, "%s.%s.dot", grafo->archivo, nombre);
-
-    char *temporal = malloc((size_t)longitud + sizeof ".XXXXXX");
+    char *temporal = malloc(strlen(ruta) + sizeof ".XXXXXX");
     if (temporal == NULL) {
         free(ruta);
         return 0;
@@ -156,7 +163,7 @@ static void escribir_llamadas(FILE *archivo, const char *origen, const ASTNode *
 }
 
 static int exportar_funcion(ParseResult *resultado, const char *ruta,
-                           const ASTNode *funcion, FILE *llamadas) {
+                           const ASTNode *funcion, FILE *llamadas, const char *directorio) {
     const ASTNode *cuerpo = funcion->children[funcion->child_count - 1];
     GrafoFuncion grafo = {.archivo = ruta, .funcion = funcion, .errores = resultado->errors};
     int salida = agregar_bloque(&grafo, NULL);
@@ -171,7 +178,7 @@ static int exportar_funcion(ParseResult *resultado, const char *ruta,
         fprintf(stderr, "%s: no se pudo construir el CFG de %s\n", ruta, funcion->value);
         return 1;
     }
-    int correcto = guardar_cfg(&grafo, entrada);
+    int correcto = guardar_cfg(&grafo, entrada, directorio);
     if (correcto) {
         fprintf(llamadas, "  \"%s\";\n", funcion->value);
         for (int i = 0; i < grafo.cantidad_bloques; i++) {
@@ -182,7 +189,7 @@ static int exportar_funcion(ParseResult *resultado, const char *ruta,
     return correcto && !ferror(llamadas) ? 0 : 1;
 }
 
-static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad) {
+static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad, const char *directorio) {
     const char *base = archivos[0].ruta;
     /* Reunimos solo las definiciones: un prototipo no tiene flujo. */
     typedef struct {
@@ -220,13 +227,10 @@ static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad) {
     }
 
     /* El guion evita colisiones con el DOT de una función llamada "llamadas". */
-    const char sufijo[] = ".llamadas-global.dot";
-    size_t espacio = strlen(base) + sizeof sufijo;
-    char *ruta = malloc(espacio);
-    char *temporal = malloc(espacio + sizeof ".XXXXXX");
+    char *ruta = ruta_dot(directorio, base, "llamadas-global");
+    char *temporal = ruta ? malloc(strlen(ruta) + sizeof ".XXXXXX") : NULL;
     int estado = 1;
     if (ruta && temporal) {
-        snprintf(ruta, espacio, "%s%s", base, sufijo);
         sprintf(temporal, "%s.XXXXXX", ruta);
         int descriptor = mkstemp(temporal);
         if (descriptor >= 0) {
@@ -237,7 +241,7 @@ static int exportar_programa_cfg(ArchivoFuente *archivos, int cantidad) {
                 for (size_t i = 0; i < total && estado == 0; i++) {
                     ArchivoFuente *archivo = definiciones[i].archivo;
                     estado = exportar_funcion(&archivo->analisis, archivo->ruta,
-                                              definiciones[i].funcion, salida);
+                                              definiciones[i].funcion, salida, directorio);
                 }
                 fputs("}\n", salida);
                 if (ferror(salida) && estado == 0) estado = 1;
@@ -284,13 +288,26 @@ static int analizar_archivo(ArchivoFuente *archivo) {
 
 int main(int argc, char **argv) {
     int modo_cfg = argc > 1 && strcmp(argv[1], "--cfg") == 0;
-    if (argc < 3 || (!modo_cfg && argc != 3)) {
+    const char *directorio = NULL;
+    int primero = 2;
+    if (modo_cfg && argc > 2 && strcmp(argv[2], "--out") == 0) {
+        primero = 4;
+        if (argc >= 5) {
+            directorio = argv[3];
+            struct stat datos;
+            if (stat(directorio, &datos) != 0 || !S_ISDIR(datos.st_mode)) {
+                fprintf(stderr, "Directorio de salida inválido: %s\n", directorio);
+                return 1;
+            }
+        }
+    }
+    if ((modo_cfg && argc <= primero) || argc < 3 || (!modo_cfg && argc != 3)) {
         fprintf(stderr, "Uso: %s entrada salida.dot\n", argv[0]);
-        fprintf(stderr, "  o: %s --cfg archivo1 [archivo2 ...]\n", argv[0]);
+        fprintf(stderr, "  o: %s --cfg [--out directorio] archivo1 [archivo2 ...]\n", argv[0]);
         return 1;
     }
 
-    int cantidad = modo_cfg ? argc - 2 : 1;
+    int cantidad = modo_cfg ? argc - primero : 1;
     ArchivoFuente *archivos = calloc((size_t)cantidad, sizeof *archivos);
     if (archivos == NULL) {
         fputs("Memoria insuficiente\n", stderr);
@@ -300,14 +317,14 @@ int main(int argc, char **argv) {
     int estado = 0;
     int leidos = 0;
     for (int i = 0; i < cantidad && estado == 0; i++) {
-        archivos[i].ruta = modo_cfg ? argv[i + 2] : argv[1];
+        archivos[i].ruta = modo_cfg ? argv[i + primero] : argv[1];
         estado = analizar_archivo(&archivos[i]);
         leidos++;
     }
 
     if (estado == 0) {
         if (modo_cfg) {
-            estado = exportar_programa_cfg(archivos, cantidad);
+            estado = exportar_programa_cfg(archivos, cantidad, directorio);
         } else if (write_dot(archivos[0].analisis.root, argv[2])) {
             printf("AST generado en: %s\n", argv[2]);
         } else {
