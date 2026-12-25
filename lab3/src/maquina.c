@@ -10,7 +10,7 @@ const char *ejecutar(Maquina *maquina) {
         return "Bancos de memoria invalidos";
     }
 
-    /* Sin saltos, cada instruccion agrega como maximo un valor. */
+    size_t capacidad = maquina->cantidad_codigo;
     if (maquina->cantidad_codigo > SIZE_MAX / sizeof(Valor)) return "Codigo demasiado largo";
     Valor *pila = malloc(maquina->cantidad_codigo * sizeof *pila);
     if (!pila) return "Sin memoria";
@@ -18,9 +18,24 @@ const char *ejecutar(Maquina *maquina) {
     size_t altura = 0;
     int terminado = 0;
     const char *error = NULL;
-    for (size_t pc = 0; pc < maquina->cantidad_codigo && !terminado && !error; pc++) {
-        Instruccion instruccion = maquina->codigo[pc];
+    size_t pc = 0;
+    while (pc < maquina->cantidad_codigo && !terminado && !error) {
+        Instruccion instruccion = maquina->codigo[pc++];
         size_t indice = instruccion.indice;
+        if (altura == capacidad &&
+            (instruccion.operacion == CONSTANTE || instruccion.operacion == CARGAR)) {
+            if (capacidad > SIZE_MAX / (2 * sizeof *pila)) {
+                error = "Pila demasiado grande";
+                break;
+            }
+            Valor *nueva = realloc(pila, 2 * capacidad * sizeof *pila);
+            if (!nueva) {
+                error = "Sin memoria";
+                break;
+            }
+            pila = nueva;
+            capacidad *= 2;
+        }
         switch (instruccion.operacion) {
             case CONSTANTE:
                 if (indice >= maquina->cantidad_constantes) error = "Constante fuera de rango";
@@ -55,6 +70,13 @@ const char *ejecutar(Maquina *maquina) {
                     Valor puerto = pila[--altura];
                     if (printf("%" PRId32 "\n", puerto.numero) < 0) error = "Error de salida";
                 }
+                break;
+            case SALTAR:
+            case SALTAR_SI_FALSO:
+                if (indice >= maquina->cantidad_codigo) error = "Destino fuera de rango";
+                else if (instruccion.operacion == SALTAR) pc = indice;
+                else if (!altura) error = "Falta la condicion";
+                else if (pila[--altura].numero == 0) pc = indice;
                 break;
             case FIN:
                 terminado = 1;

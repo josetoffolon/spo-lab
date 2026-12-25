@@ -17,6 +17,10 @@ test: build/test_maquina build/vm21
 	./build/vm21 ejecutar build/resta.bin > build/resta.txt
 	printf '2\n' | cmp - build/resta.txt
 	@echo "Ensamblador y ejecucion binaria: OK"
+	./build/vm21 ensamblar ejemplos/contador.asm build/contador.bin
+	./build/vm21 ejecutar build/contador.bin > build/contador.txt
+	printf '3\n2\n1\n0\n' | cmp - build/contador.txt
+	@echo "Contador con saltos: OK"
 
 clean:
 	rm -rf build
