@@ -241,6 +241,18 @@ void dot_print_node(const ASTNode* node, FILE* out, int* counter) {
             label = "BLOCK";
             break;
 
+        case NODE_FOR:
+            label = "FOR";
+            break;
+
+        case NODE_RETURN:
+            label = "RETURN";
+            break;
+
+        case NODE_VACIO:
+            label = "VACIO";
+            break;
+
         case NODE_BREAK:
             label = "BREAK";
             break;

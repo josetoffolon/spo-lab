@@ -102,6 +102,9 @@ int yyget_lineno(void* scanner);
 %token <str> OP_EQ OP_NEQ OP_LE OP_GE OP_AND OP_OR OP_PLUS OP_MINUS OP_MUL OP_DIV OP_MOD OP_ASSIGN OP_LT OP_GT OP_NOT
 %token <str> OP_BIT_AND OP_BIT_OR OP_BIT_XOR OP_BIT_NOT
 %token <str> OP_SHL OP_SHR
+%type <node> expresion_opcional
+%token <str> OP_SUM_ASSIGN
+%token FOR RETURN
 %token IF ELSE WHILE DO
 %token <linea> BREAK
 %token KW_BOOL KW_BYTE KW_INT KW_UINT KW_LONG KW_ULONG KW_CHAR KW_STRING
@@ -119,7 +122,7 @@ int yyget_lineno(void* scanner);
 /* Precedencia de menor a mayor */
 
 /* Asignación */
-%right OP_ASSIGN
+%right OP_ASSIGN OP_SUM_ASSIGN
 
 /* Operadores lógicos */
 %left OP_OR
@@ -455,6 +458,17 @@ statementList:
     }
     ;
 
+expresion_opcional:
+    expr { $$ = $1; }
+    | %empty {
+        $$ = create_node(NODE_VACIO, NULL);
+        if (!$$) {
+            yyerror(scanner, ctx, "Error de memoria al crear expresion vacia");
+            YYABORT;
+        }
+    }
+    ;
+
 statement:
     block { $$ = $1; }
     | IF LPAREN expr RPAREN statement %prec IFX {
@@ -490,6 +504,26 @@ statement:
         $$ = node;
     }
 
+    | FOR LPAREN exprList SEMICOLON expresion_opcional SEMICOLON exprList RPAREN statement {
+        ASTNode *partes[] = {$3, $5, $7, $9};
+        $$ = create_node(NODE_FOR, NULL);
+        for (int i = 0; i < 4; i++) {
+            if (!add_child($$, partes[i])) {
+                free_ast($$);
+                for (int j = i; j < 4; j++) free_ast(partes[j]);
+                yyerror(scanner, ctx, "Error de memoria al crear for");
+                YYABORT;
+            }
+        }
+    }
+    | RETURN expresion_opcional SEMICOLON {
+        $$ = create_list_node(NODE_RETURN, $2);
+        if (!$$) {
+            free_ast($2);
+            yyerror(scanner, ctx, "Error de memoria al crear return");
+            YYABORT;
+        }
+    }
     | WHILE LPAREN expr RPAREN statement {
         ASTNode* node = create_control_node(
             NODE_WHILE, $3, $5, NULL
@@ -653,6 +687,9 @@ expr:
     }
 
     /* Asignación */
+    | expr OP_SUM_ASSIGN expr {
+        AST_BUILD_BINARY($$, $1, $2, $3);
+    }
     | expr OP_ASSIGN expr {
         AST_BUILD_BINARY($$, $1, $2, $3);
     }

@@ -56,6 +56,8 @@ ID       [a-zA-Z_][a-zA-Z0-9_]*
 
 "if"                { return IF; }
 "else"              { return ELSE; }
+"for"               { return FOR; }
+"return"            { return RETURN; }
 "while"             { return WHILE; }
 "do"                { return DO; }
 "break" {
@@ -96,6 +98,7 @@ ID       [a-zA-Z_][a-zA-Z0-9_]*
 "/" { RETURN_DUP_TOKEN(OP_DIV); }
 "%" { RETURN_DUP_TOKEN(OP_MOD); }
 
+"+=" { RETURN_DUP_TOKEN(OP_SUM_ASSIGN); }
 "=" { RETURN_DUP_TOKEN(OP_ASSIGN); }
 
 "<" { RETURN_DUP_TOKEN(OP_LT); }

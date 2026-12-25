@@ -32,17 +32,17 @@ void liberar_grafo(GrafoFuncion *grafo) {
 }
 
 static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
-                         int destino, int salida_ciclo) {
+                         int destino, int salida_ciclo, int salida_funcion) {
     if (grafo == NULL || nodo == NULL || destino < 0 ||
         destino >= grafo->cantidad_bloques) {
         return SIN_DESTINO;
     }
 
-    if (nodo->type == NODE_BLOCK) {
+    if (nodo->type == NODE_BLOCK || nodo->type == NODE_EXPR_LIST) {
         int entrada = destino;
 
         for (int i = nodo->child_count - 1; i >= 0; i--) {
-            entrada = recorrer_nodo(grafo, nodo->children[i], entrada, salida_ciclo);
+            entrada = recorrer_nodo(grafo, nodo->children[i], entrada, salida_ciclo, salida_funcion);
 
             if (entrada == SIN_DESTINO) {
                 return SIN_DESTINO;
@@ -53,14 +53,14 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
     }
 
         if (nodo->type == NODE_IF) {
-        int verdadero = recorrer_nodo(grafo, nodo->children[1], destino, salida_ciclo);
+        int verdadero = recorrer_nodo(grafo, nodo->children[1], destino, salida_ciclo, salida_funcion);
         if (verdadero == SIN_DESTINO) {
             return SIN_DESTINO;
         }
 
         int falso = destino;
         if (nodo->child_count == 3) {
-            falso = recorrer_nodo(grafo, nodo->children[2], destino, salida_ciclo);
+            falso = recorrer_nodo(grafo, nodo->children[2], destino, salida_ciclo, salida_funcion);
             if (falso == SIN_DESTINO) {
                 return SIN_DESTINO;
             }
@@ -85,7 +85,7 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
             return SIN_DESTINO;
         }
 
-        int cuerpo = recorrer_nodo(grafo, nodo_cuerpo, condicion, destino);
+        int cuerpo = recorrer_nodo(grafo, nodo_cuerpo, condicion, destino, salida_funcion);
         if (cuerpo == SIN_DESTINO) {
             return SIN_DESTINO;
         }
@@ -96,7 +96,26 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
         return es_do_while ? cuerpo : condicion;
     }
 
-        if (nodo->type == NODE_BREAK) {
+    if (nodo->type == NODE_FOR) {
+        const ASTNode *prueba = nodo->children[1];
+        int condicion = agregar_bloque(grafo, prueba);
+        if (condicion == SIN_DESTINO) return SIN_DESTINO;
+
+        int paso = recorrer_nodo(grafo, nodo->children[2], condicion, destino, salida_funcion);
+        if (paso == SIN_DESTINO) return SIN_DESTINO;
+        int cuerpo = recorrer_nodo(grafo, nodo->children[3], paso, destino, salida_funcion);
+        if (cuerpo == SIN_DESTINO) return SIN_DESTINO;
+
+        grafo->bloques[condicion].siguiente = cuerpo;
+        if (prueba->type != NODE_VACIO) {
+            grafo->bloques[condicion].siguiente_falso = destino;
+        }
+        return recorrer_nodo(grafo, nodo->children[0], condicion, destino, salida_funcion);
+    }
+
+    if (nodo->type == NODE_RETURN) destino = salida_funcion;
+
+    if (nodo->type == NODE_BREAK) {
         if (salida_ciclo == SIN_DESTINO) {
             error_list_add(grafo->errores, nodo->linea, "break fuera de un ciclo");
             return SIN_DESTINO;
@@ -105,6 +124,7 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
     }
 
     switch (nodo->type) {
+        case NODE_RETURN:
         case NODE_BREAK:
         case NODE_VAR_DECL:
         case NODE_BINARY_OP:
@@ -128,7 +148,7 @@ static int recorrer_nodo(GrafoFuncion *grafo, const ASTNode *nodo,
 }
 
 int construir_flujo(GrafoFuncion *grafo, const ASTNode *nodo, int destino) {
-    return recorrer_nodo(grafo, nodo, destino, SIN_DESTINO);
+    return recorrer_nodo(grafo, nodo, destino, SIN_DESTINO, destino);
 }
 
 int escribir_cfg_dot(FILE *archivo, const GrafoFuncion *grafo, int entrada) {
