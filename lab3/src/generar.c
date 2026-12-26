@@ -18,7 +18,7 @@ typedef struct {
 static int posicion(Listado *lista, const char *nombre) {
     for (int i = 0; i < lista->cantidad; i++)
         if (strcmp(lista->variables[i], nombre) == 0) return i;
-    if (lista->cantidad == UINT16_MAX) return -1;
+    if (lista->cantidad >= UINT16_MAX / 2) return -1;
     const char **nuevas = realloc(lista->variables, (lista->cantidad + 1) * sizeof *nuevas);
     if (!nuevas) return -1;
     lista->variables = nuevas;
@@ -53,20 +53,26 @@ static int expresion(Listado *lista, const ASTNode *nodo) {
     }
     if (nodo->type == NODE_IDENTIFIER) {
         int pos = posicion(lista, nodo->value);
-        return pos >= 0 && fprintf(lista->codigo, "    leerlocal %d\n", pos) > 0;
+        return pos >= 0 && fprintf(lista->codigo, "    leerlocal %d\n    leerlocal %d\n", 2 * pos, 2 * pos + 1) > 0;
     }
     if (nodo->type == NODE_LITERAL) {
+        /* Cada valor ocupa dos bytes: contenido y tipo (0 entero, 1 booleano).
+           Las constantes 0 y 1 se reservan al inicio del banco. */
+        if (strcmp(nodo->value, "true") == 0 || strcmp(nodo->value, "false") == 0) {
+            int valor = strcmp(nodo->value, "true") == 0;
+            return fprintf(lista->codigo, "    constante %d\n    constante 1\n", valor) > 0;
+        }
         char *fin;
         long valor = strtol(nodo->value, &fin, 10);
         if (fin == nodo->value || *fin || valor < 0 || valor > UINT8_MAX) return 0;
         int pos = 0;
         while (pos < lista->total_literales && lista->literales[pos] != valor) pos++;
         if (pos == lista->total_literales) lista->literales[lista->total_literales++] = (int)valor;
-        return fprintf(lista->codigo, "    constante %d\n", pos) > 0;
+        return fprintf(lista->codigo, "    constante %d\n    constante 0\n", pos) > 0;
     }
     if (nodo->type == NODE_BINARY_OP && strcmp(nodo->value, "-") == 0)
         return expresion(lista, nodo->children[0]) && expresion(lista, nodo->children[1])
-            && fputs("    sub\n", lista->codigo) >= 0;
+            && fputs("    subtipada fallotipo\n", lista->codigo) >= 0;
     return 0;
 }
 
@@ -75,14 +81,14 @@ static int sentencia(Listado *lista, const ASTNode *nodo) {
         nodo->children[0]->type == NODE_IDENTIFIER) {
         int pos = posicion(lista, nodo->children[0]->value);
         return pos >= 0 && expresion(lista, nodo->children[1]) &&
-               fprintf(lista->codigo, "    ponlocal %d\n", pos) > 0;
+               fprintf(lista->codigo, "    ponlocal %d\n    ponlocal %d\n", 2 * pos + 1, 2 * pos) > 0;
     }
     if (nodo->type == NODE_CALL && nodo->children[0]->type == NODE_IDENTIFIER &&
         strcmp(nodo->children[0]->value, "escribir") == 0 && nodo->children[1]->child_count == 1)
         return expresion(lista, nodo->children[1]->children[0]) &&
-               fputs("    escribir\n", lista->codigo) >= 0;
+               fputs("    mostrartipo\n    escribir\n", lista->codigo) >= 0;
     if (nodo->type == NODE_CALL)
-        return expresion(lista, nodo) && fputs("    descartar\n", lista->codigo) >= 0;
+        return expresion(lista, nodo) && fputs("    descartar\n    descartar\n", lista->codigo) >= 0;
     return 0;
 }
 
@@ -91,34 +97,34 @@ static int generar(Listado *lista, size_t id) {
     const ASTNode *args = parametros(grafo->funcion);
     FILE *codigo = lista->codigo;
     lista->cantidad = 0;
-    if (!args) return 0;
+    if (!args || args->child_count > UINT16_MAX / 2) return 0;
     for (int i = 0; i < args->child_count; i++)
         if (posicion(lista, args->children[i]->value) != i) return 0;
     for (int i = grafo->cantidad_bloques - 1; i >= 0; i--) {
         const BloqueCFG *bloque = &grafo->bloques[i];
         fprintf(codigo, "f%zub%d:\n", id, i);
         if (!bloque->operacion) {
-            fputs("    constante 0\n    volver\n", codigo);
+            fputs("    constante 0\n    constante 0\n    volverpar\n", codigo);
             continue;
         }
         if (bloque->operacion->type == NODE_RETURN) {
             const ASTNode *valor = bloque->operacion->children[0];
-            if (valor->type == NODE_VACIO) fputs("    constante 0\n", codigo);
+            if (valor->type == NODE_VACIO) fputs("    constante 0\n    constante 0\n", codigo);
             else if (!expresion(lista, valor)) return 0;
-            fputs("    volver\n", codigo);
+            fputs("    volverpar\n", codigo);
             continue;
         }
         if (bloque->siguiente_falso != SIN_DESTINO) {
             if (!expresion(lista, bloque->operacion)) return 0;
-            fprintf(codigo, "    saltocero f%zub%d\n", id, bloque->siguiente_falso);
+            fprintf(codigo, "    descartar\n    saltocero f%zub%d\n", id, bloque->siguiente_falso);
         } else if (bloque->operacion->type != NODE_BREAK && !sentencia(lista, bloque->operacion)) {
             return 0;
         }
         fprintf(codigo, "    salto f%zub%d\n", id, bloque->siguiente);
     }
     /* Al terminar el cuerpo ya conocemos el numero de variables locales. */
-    fprintf(codigo, "funcion%zu:\n    entrar %d\n", id, args->child_count);
-    for (int j = args->child_count; j < lista->cantidad; j++) fputs("    constante 0\n", codigo);
+    fprintf(codigo, "funcion%zu:\n    entrar %d\n", id, 2 * args->child_count);
+    for (int j = args->child_count; j < lista->cantidad; j++) fputs("    constante 0\n    constante 0\n", codigo);
     fprintf(codigo, "    salto f%zub%d\n", id, grafo->entrada);
     return !ferror(codigo);
 }
@@ -140,7 +146,7 @@ int main(int argc, char **argv) {
     ArchivoFuente archivo = {.ruta = argv[1], .analisis = parse_text(texto)};
     free(texto);
     ResultadoAnalisis analisis = analizar_programa(&archivo, 1);
-    Listado lista = {.codigo = tmpfile(), .programa = &analisis, .total_literales = 1};
+    Listado lista = {.codigo = tmpfile(), .programa = &analisis, .literales = {0, 1}, .total_literales = 2};
     size_t principal = 0;
     while (!analisis.estado && principal < analisis.cantidad &&
            strcmp(analisis.funciones[principal].funcion->value, "main")) principal++;
@@ -152,6 +158,7 @@ int main(int argc, char **argv) {
     }
     for (size_t i = 0; valido && i < analisis.cantidad; i++)
         valido = generar(&lista, i);
+    if (valido) valido = fputs("fallotipo:\n    fin\n", lista.codigo) >= 0;
     if (valido) valido = fseek(lista.codigo, 0, SEEK_SET) == 0;
     if (valido) {
         FILE *salida = fopen(argv[2], "wb");

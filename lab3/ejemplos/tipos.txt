@@ -1,0 +1,14 @@
+main() {
+    x = 3;
+    escribir(x);
+    x = true;
+    escribir(identidad(x));
+    x = 1;
+    escribir(x);
+    x = false;
+    escribir(x);
+}
+
+identidad(valor) {
+    return valor;
+}

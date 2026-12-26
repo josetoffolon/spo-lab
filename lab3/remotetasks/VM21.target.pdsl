@@ -7,6 +7,11 @@ registers:
     storage sp[16];
     storage resultado[8];
     storage derecho[8];
+    storage tipo_salida[8];
+    storage tipo_izquierdo[8];
+    storage tipo_derecho[8];
+    storage error_tipo[16];
+    storage retorno_par[16];
     storage salida[8];
     storage contador[8];
     storage prueba[16];
@@ -36,6 +41,7 @@ instructions:
     instruction inicio = { 00000000 } {
         sp = 0;
         marco = 0;
+        error_tipo = 0;
         enlaces = 65535;
         ip = ip + 1;
     };
@@ -129,6 +135,41 @@ instructions:
         sp = sp - 1;
         ip = ip + 1;
     };
+    // Se retira la etiqueta antes de escribir el contenido.
+    instruction mostrartipo = { 00010000 } {
+        sp = sp - 1;
+        tipo_salida = dram:1[sp];
+        ip = ip + 1;
+    };
+    instruction volverpar = { 00010001 } {
+        sp = sp - 2;
+        retorno_par = dram:2[sp];
+        sp = marco;
+        dram:2[sp] = retorno_par;
+        sp = sp + 2;
+        ip = dram:2[enlaces];
+        enlaces = enlaces + 2;
+        marco = dram:2[enlaces];
+        enlaces = enlaces + 2;
+    };
+    // Si algun tipo es booleano, ir al fin de error antes de usar el resultado.
+    instruction subtipada = { 00010010, direccion as pos } {
+        sp = sp - 1;
+        tipo_derecho = dram:1[sp];
+        sp = sp - 1;
+        derecho = dram:1[sp];
+        sp = sp - 1;
+        tipo_izquierdo = dram:1[sp];
+        sp = sp - 1;
+        resultado = dram:1[sp] - derecho;
+        dram:1[sp] = resultado;
+        sp = sp + 1;
+        dram:1[sp] = 0;
+        sp = sp + 1;
+        error_tipo = tipo_izquierdo + tipo_derecho - tipo_izquierdo * tipo_derecho;
+        avance = ip + 3;
+        ip = avance + (pos - avance) * error_tipo;
+    };
     instruction fin = { 00000011 } {
     };
 
@@ -148,5 +189,8 @@ mnemonics:
     mnemonic ponlocal(pos) "{1}";
     mnemonic volver();
     mnemonic descartar();
+    mnemonic mostrartipo();
+    mnemonic volverpar();
+    mnemonic subtipada(pos) "{1}";
     mnemonic fin();
 }
