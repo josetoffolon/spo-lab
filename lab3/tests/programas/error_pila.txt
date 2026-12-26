@@ -1,0 +1,7 @@
+main() {
+    escribir("antes");
+    hundir(1);
+    escribir("no se alcanza");
+}
+
+hundir(n) { return hundir(n + 1); }

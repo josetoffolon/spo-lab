@@ -1,22 +1,35 @@
+/*
+    Variante 21: tipado dinamico, maquina de pila, tres bancos:
+    pram (codigo), cram (constantes) y dram (datos).
+
+    Cada valor ocupa cinco bytes: contenido de 32 bits y etiqueta de tipo.
+    Tipos:   0 entero, 1 booleano, 2 caracter, 3 cadena (en cram), 4 arreglo (en dram).
+    Errores: 1 tipos, 2 division por cero, 3 indice, 4 monton lleno, 5 pila llena.
+*/
 architecture VM21 {
 registers:
-    storage marco[16];
-    storage enlaces[16];
-    storage cursor[16];
     storage ip[16];
     storage sp[16];
-    storage resultado[8];
-    storage derecho[8];
-    storage tipo_salida[8];
-    storage tipo_izquierdo[8];
-    storage tipo_derecho[8];
-    storage error_tipo[16];
-    storage retorno_par[16];
+    storage marco[16];
+    storage enlaces[16];
+    storage libre[16];
+    storage limite[16];
+    storage fallo[16];
+    storage error[16];
+    storage dir[16];
+    // Operandos ocultos de 64 bits: ningun calculo de 32 bits los desborda.
+    storage a[64];
+    storage b[64];
+    storage c[64];
+    storage r[64];
+    storage sa[64];
+    storage sb[64];
+    storage ta[64];
+    storage tb[64];
+    storage tc[64];
+    // Puertos ocultos de entrada y salida.
+    storage entrada[8];
     storage salida[8];
-    storage contador[8];
-    storage prueba[16];
-    storage avance[16];
-    view cero = prueba[8..8];
 
 memory:
     range pram [0x0000 .. 0xffff] {
@@ -38,191 +51,882 @@ memory:
 instructions:
     encode direccion field = immediate[16];
 
-    instruction inicio = { 00000000 } {
+    instruction fin = { 00000001 } {
+    };
+
+    // La pila de valores ocupa [0, monton), el monton crece desde ahi y los
+    // enlaces de retorno bajan desde el final del banco. destino atiende fallos.
+    instruction inicio = { 00000010, direccion as monton, direccion as destino } {
         sp = 0;
         marco = 0;
-        error_tipo = 0;
+        libre = monton;
+        limite = monton;
         enlaces = 65535;
+        fallo = destino;
+        error = 0;
+        ip = ip + 5;
+    };
+
+    // Deja la VM limpia tras un fallo y apila su codigo como entero.
+    instruction recuperar = { 00000011 } {
+        sp = 0;
+        marco = 0;
+        libre = limite;
+        enlaces = 65535;
+        a = error;
+        dram:4[sp] = a;
+        dram:1[sp + 4] = 0;
+        sp = sp + 5;
         ip = ip + 1;
     };
-    instruction constante = { 00000001, direccion as pos } {
-        dram:1[sp] = cram:1[pos];
-        sp = sp + 1;
+
+    // Unicas instrucciones que hacen crecer la pila: comprueban su limite.
+    instruction constante = { 00000100, direccion as pos } {
+        if (sp + 5 > limite) then {
+            error = 5;
+            ip = fallo;
+        } else {
+            a = cram:4[pos];
+            ta = cram:1[pos + 4];
+            dram:4[sp] = a;
+            dram:1[sp + 4] = ta;
+            sp = sp + 5;
+            ip = ip + 3;
+        }
+    };
+
+    instruction leerlocal = { 00000101, direccion as pos } {
+        if (sp + 5 > limite) then {
+            error = 5;
+            ip = fallo;
+        } else {
+            dir = marco + pos * 5;
+            a = dram:4[dir];
+            ta = dram:1[dir + 4];
+            dram:4[sp] = a;
+            dram:1[sp + 4] = ta;
+            sp = sp + 5;
+            ip = ip + 3;
+        }
+    };
+
+    // El tipo de la variable pasa a ser el del ultimo valor asignado.
+    instruction ponlocal = { 00000110, direccion as pos } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        dir = marco + pos * 5;
+        dram:4[dir] = a;
+        dram:1[dir + 4] = ta;
         ip = ip + 3;
     };
-    instruction sub = { 00000010 } {
-        sp = sp - 1;
-        derecho = dram:1[sp];
-        sp = sp - 1;
-        resultado = dram:1[sp] - derecho;
-        dram:1[sp] = resultado;
-        sp = sp + 1;
+
+    instruction duplicar = { 00000111 } {
+        if (sp + 5 > limite) then {
+            error = 5;
+            ip = fallo;
+        } else {
+            a = dram:4[sp - 5];
+            ta = dram:1[sp - 1];
+            dram:4[sp] = a;
+            dram:1[sp + 4] = ta;
+            sp = sp + 5;
+            ip = ip + 1;
+        }
+    };
+
+    instruction duplicarpar = { 00001000 } {
+        if (sp + 10 > limite) then {
+            error = 5;
+            ip = fallo;
+        } else {
+            a = dram:4[sp - 10];
+            ta = dram:1[sp - 6];
+            b = dram:4[sp - 5];
+            tb = dram:1[sp - 1];
+            dram:4[sp] = a;
+            dram:1[sp + 4] = ta;
+            sp = sp + 5;
+            dram:4[sp] = b;
+            dram:1[sp + 4] = tb;
+            sp = sp + 5;
+            ip = ip + 1;
+        }
+    };
+
+    instruction descartar = { 00001001 } {
+        sp = sp - 5;
         ip = ip + 1;
     };
-    // Conserva el contador original en la pila al probar una copia.
-    instruction duplicar = { 00000100 } {
-        sp = sp - 1;
-        contador = dram:1[sp];
-        sp = sp + 1;
-        dram:1[sp] = contador;
-        sp = sp + 1;
+
+    // Enteros (0) y caracteres (2) no tienen los bits 1 ni 4 en su etiqueta.
+    instruction sumar = { 00001010 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = (a + b) & 0x00000000FFFFFFFF;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction restar = { 00001011 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = (a + 0x0000000100000000 - b) & 0x00000000FFFFFFFF;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction multiplicar = { 00001100 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = (a * b) & 0x00000000FFFFFFFF;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    // Division entera hacia cero: se opera con magnitudes y se repone el signo.
+    instruction dividir = { 00001101 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            if (b == 0) then {
+                error = 2;
+                ip = fallo;
+            } else {
+                sa = a >> 31;
+                sb = b >> 31;
+                if (sa == 1) then {
+                    a = 0x0000000100000000 - a;
+                }
+                if (sb == 1) then {
+                    b = 0x0000000100000000 - b;
+                }
+                a = a / b;
+                if (sa != sb) then {
+                    a = 0x0000000100000000 - a;
+                }
+                a = a & 0x00000000FFFFFFFF;
+                dram:4[sp] = a;
+                dram:1[sp + 4] = 0;
+                sp = sp + 5;
+                ip = ip + 1;
+            }
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction modulo = { 00001110 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            if (b == 0) then {
+                error = 2;
+                ip = fallo;
+            } else {
+                sa = a >> 31;
+                sb = b >> 31;
+                if (sa == 1) then {
+                    a = 0x0000000100000000 - a;
+                }
+                if (sb == 1) then {
+                    b = 0x0000000100000000 - b;
+                }
+                a = a % b;
+                if (sa == 1) then {
+                    a = 0x0000000100000000 - a;
+                }
+                a = a & 0x00000000FFFFFFFF;
+                dram:4[sp] = a;
+                dram:1[sp + 4] = 0;
+                sp = sp + 5;
+                ip = ip + 1;
+            }
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    // ta * tb == 1 solo si ambos operandos son booleanos.
+    instruction ybit = { 00001111 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a & b;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            if (ta * tb == 1) then {
+                a = a & b;
+                dram:4[sp] = a;
+                dram:1[sp + 4] = 1;
+                sp = sp + 5;
+                ip = ip + 1;
+            } else {
+                error = 1;
+                ip = fallo;
+            }
+        }
+    };
+
+    instruction obit = { 00010000 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a | b;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            if (ta * tb == 1) then {
+                a = a | b;
+                dram:4[sp] = a;
+                dram:1[sp + 4] = 1;
+                sp = sp + 5;
+                ip = ip + 1;
+            } else {
+                error = 1;
+                ip = fallo;
+            }
+        }
+    };
+
+    instruction xorbit = { 00010001 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a ^ b;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            if (ta * tb == 1) then {
+                a = a ^ b;
+                dram:4[sp] = a;
+                dram:1[sp + 4] = 1;
+                sp = sp + 5;
+                ip = ip + 1;
+            } else {
+                error = 1;
+                ip = fallo;
+            }
+        }
+    };
+
+    instruction desplizq = { 00010010 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            b = b & 31;
+            a = (a << b) & 0x00000000FFFFFFFF;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    // Desplazamiento aritmetico: conserva el signo.
+    instruction despder = { 00010011 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            b = b & 31;
+            sa = a >> 31;
+            a = a >> b;
+            if (sa == 1) then {
+                a = a | ((0x00000000FFFFFFFF << (32 - b)) & 0x00000000FFFFFFFF);
+            }
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    // Invertir el bit de signo permite comparar como naturales.
+    instruction menor = { 00010100 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a ^ 0x0000000080000000;
+            b = b ^ 0x0000000080000000;
+            if (a < b) then {
+                r = 1;
+            } else {
+                r = 0;
+            }
+            dram:4[sp] = r;
+            dram:1[sp + 4] = 1;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction menorigual = { 00010101 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a ^ 0x0000000080000000;
+            b = b ^ 0x0000000080000000;
+            if (a <= b) then {
+                r = 1;
+            } else {
+                r = 0;
+            }
+            dram:4[sp] = r;
+            dram:1[sp + 4] = 1;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction mayor = { 00010110 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a ^ 0x0000000080000000;
+            b = b ^ 0x0000000080000000;
+            if (a > b) then {
+                r = 1;
+            } else {
+                r = 0;
+            }
+            dram:4[sp] = r;
+            dram:1[sp + 4] = 1;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction mayorigual = { 00010111 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (((ta | tb) & 5) == 0) then {
+            a = a ^ 0x0000000080000000;
+            b = b ^ 0x0000000080000000;
+            if (a >= b) then {
+                r = 1;
+            } else {
+                r = 0;
+            }
+            dram:4[sp] = r;
+            dram:1[sp + 4] = 1;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    // Valores de tipos incomparables son distintos, no un error.
+    instruction igual = { 00011000 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        r = 0;
+        if (((ta | tb) & 5) == 0) then {
+            tb = ta;
+        }
+        if (ta == tb) then {
+            if (a == b) then {
+                r = 1;
+            }
+        }
+        dram:4[sp] = r;
+        dram:1[sp + 4] = 1;
+        sp = sp + 5;
         ip = ip + 1;
     };
-    instruction salto = { 00000101, direccion as pos } {
+
+    instruction distinto = { 00011001 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        r = 1;
+        if (((ta | tb) & 5) == 0) then {
+            tb = ta;
+        }
+        if (ta == tb) then {
+            if (a == b) then {
+                r = 0;
+            }
+        }
+        dram:4[sp] = r;
+        dram:1[sp + 4] = 1;
+        sp = sp + 5;
+        ip = ip + 1;
+    };
+
+    instruction negativo = { 00011010 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if ((ta & 5) == 0) then {
+            a = (0x0000000100000000 - a) & 0x00000000FFFFFFFF;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction negarbits = { 00011011 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if ((ta & 5) == 0) then {
+            a = a ^ 0x00000000FFFFFFFF;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction negar = { 00011100 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (ta == 1) then {
+            a = 1 - a;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 1;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction salto = { 00011101, direccion as pos } {
         ip = pos;
     };
-    instruction saltocero = { 00000110, direccion as pos } {
-        sp = sp - 1;
-        prueba = dram:1[sp];
-        // Para un byte de 0 a 255, solo 0 - 1 activa el bit 8.
-        prueba = prueba - 1;
-        avance = ip + 3;
-        // cero = 0: continuar; cero = 1: tomar el destino.
-        ip = avance + (pos - avance) * cero;
+
+    // Cadenas y arreglos no sirven como condicion.
+    instruction saltocero = { 00011110, direccion as pos } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (ta > 2) then {
+            error = 1;
+            ip = fallo;
+        } else {
+            if (a == 0) then {
+                ip = pos;
+            } else {
+                ip = ip + 3;
+            }
+        }
     };
-    instruction cargar = { 00000111, direccion as pos } {
-        dram:1[sp] = dram:1[pos];
-        sp = sp + 1;
+
+    // Guarda el marco y la direccion de retorno en la zona de enlaces.
+    instruction llamar = { 00011111, direccion as pos } {
+        a = enlaces;
+        b = libre;
+        if (a < b + 4) then {
+            error = 5;
+            ip = fallo;
+        } else {
+            enlaces = enlaces - 2;
+            dram:2[enlaces] = marco;
+            enlaces = enlaces - 2;
+            dir = ip + 3;
+            dram:2[enlaces] = dir;
+            ip = pos;
+        }
+    };
+
+    // Los argumentos ya apilados son las primeras variables del marco.
+    instruction entrar = { 00100000, direccion as cantidad } {
+        marco = sp - cantidad * 5;
         ip = ip + 3;
     };
-    instruction guardar = { 00001000, direccion as pos } {
-        sp = sp - 1;
-        dram:1[pos] = dram:1[sp];
-        ip = ip + 3;
-    };
-    instruction escribir = { 00001001 } {
-        sp = sp - 1;
-        salida = dram:1[sp];
-        ip = ip + 1;
-    };
-    // Argumentos y locales crecen desde abajo; los enlaces crecen desde arriba.
-    instruction llamar = { 00001010, direccion as pos } {
-        enlaces = enlaces - 2;
-        dram:2[enlaces] = marco;
-        enlaces = enlaces - 2;
-        cursor = ip + 3;
-        dram:2[enlaces] = cursor;
-        ip = pos;
-    };
-    instruction entrar = { 00001011, direccion as cantidad } {
-        marco = sp - cantidad;
-        ip = ip + 3;
-    };
-    instruction leerlocal = { 00001100, direccion as pos } {
-        cursor = marco + pos;
-        dram:1[sp] = dram:1[cursor];
-        sp = sp + 1;
-        ip = ip + 3;
-    };
-    instruction ponlocal = { 00001101, direccion as pos } {
-        cursor = marco + pos;
-        sp = sp - 1;
-        dram:1[cursor] = dram:1[sp];
-        ip = ip + 3;
-    };
-    instruction volver = { 00001110 } {
-        sp = sp - 1;
-        resultado = dram:1[sp];
+
+    // Sustituye el marco por el valor devuelto.
+    instruction volver = { 00100001 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
         sp = marco;
-        dram:1[sp] = resultado;
-        sp = sp + 1;
+        dram:4[sp] = a;
+        dram:1[sp + 4] = ta;
+        sp = sp + 5;
         ip = dram:2[enlaces];
         enlaces = enlaces + 2;
         marco = dram:2[enlaces];
         enlaces = enlaces + 2;
     };
-    instruction descartar = { 00001111 } {
-        sp = sp - 1;
+
+    // Arreglo: longitud (4 bytes) seguida de celdas de 5 bytes.
+    instruction reservar = { 00100010 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (ta == 0) then {
+            if (a > 13107) then {
+                error = 4;
+                ip = fallo;
+            } else {
+                b = libre;
+                b = b + 4 + a * 5;
+                r = enlaces;
+                if (b > r) then {
+                    error = 4;
+                    ip = fallo;
+                } else {
+                    dir = libre;
+                    dram:4[dir] = a;
+                    libre = b;
+                    a = dir;
+                    dram:4[sp] = a;
+                    dram:1[sp + 4] = 4;
+                    sp = sp + 5;
+                    ip = ip + 1;
+                }
+            }
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction longitud = { 00100011 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        dir = a;
+        if (ta == 4) then {
+            a = dram:4[dir];
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            if (ta == 3) then {
+                a = cram:4[dir];
+                dram:4[sp] = a;
+                dram:1[sp + 4] = 0;
+                sp = sp + 5;
+                ip = ip + 1;
+            } else {
+                error = 1;
+                ip = fallo;
+            }
+        }
+    };
+
+    // Un indice negativo es un natural enorme y tambien queda fuera de rango.
+    instruction leerelemento = { 00100100 } {
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        dir = a;
+        if ((tb & 5) == 0) then {
+            if (ta == 4) then {
+                r = dram:4[dir];
+                if (b < r) then {
+                    dir = a + 4 + b * 5;
+                    a = dram:4[dir];
+                    ta = dram:1[dir + 4];
+                    dram:4[sp] = a;
+                    dram:1[sp + 4] = ta;
+                    sp = sp + 5;
+                    ip = ip + 1;
+                } else {
+                    error = 3;
+                    ip = fallo;
+                }
+            } else {
+                if (ta == 3) then {
+                    r = cram:4[dir];
+                    if (b < r) then {
+                        dir = a + 4 + b;
+                        a = cram:1[dir];
+                        dram:4[sp] = a;
+                        dram:1[sp + 4] = 2;
+                        sp = sp + 5;
+                        ip = ip + 1;
+                    } else {
+                        error = 3;
+                        ip = fallo;
+                    }
+                } else {
+                    error = 1;
+                    ip = fallo;
+                }
+            }
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    // Pila: arreglo, indice, valor. Deja el valor asignado.
+    instruction ponelemento = { 00100101 } {
+        sp = sp - 5;
+        c = dram:4[sp];
+        tc = dram:1[sp + 4];
+        sp = sp - 5;
+        b = dram:4[sp];
+        tb = dram:1[sp + 4];
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        dir = a;
+        if (ta == 4) then {
+            if ((tb & 5) == 0) then {
+                r = dram:4[dir];
+                if (b < r) then {
+                    dir = a + 4 + b * 5;
+                    dram:4[dir] = c;
+                    dram:1[dir + 4] = tc;
+                    dram:4[sp] = c;
+                    dram:1[sp + 4] = tc;
+                    sp = sp + 5;
+                    ip = ip + 1;
+                } else {
+                    error = 3;
+                    ip = fallo;
+                }
+            } else {
+                error = 1;
+                ip = fallo;
+            }
+        } else {
+            error = 1;
+            ip = fallo;
+        }
+    };
+
+    instruction tipo = { 00100110 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        dram:4[sp] = ta;
+        dram:1[sp + 4] = 0;
+        sp = sp + 5;
         ip = ip + 1;
     };
-    // Se retira la etiqueta antes de escribir el contenido.
-    instruction mostrartipo = { 00010000 } {
-        sp = sp - 1;
-        tipo_salida = dram:1[sp];
-        ip = ip + 1;
+
+    instruction entero = { 00100111 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if (ta < 3) then {
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 0;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
     };
-    instruction volverpar = { 00010001 } {
-        sp = sp - 2;
-        retorno_par = dram:2[sp];
-        sp = marco;
-        dram:2[sp] = retorno_par;
-        sp = sp + 2;
-        ip = dram:2[enlaces];
-        enlaces = enlaces + 2;
-        marco = dram:2[enlaces];
-        enlaces = enlaces + 2;
+
+    instruction caracter = { 00101000 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if ((ta & 5) == 0) then {
+            a = a & 255;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 2;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
     };
-    // Si algun tipo es booleano, ir al fin de error antes de usar el resultado.
-    instruction subtipada = { 00010010, direccion as pos } {
-        sp = sp - 1;
-        tipo_derecho = dram:1[sp];
-        sp = sp - 1;
-        derecho = dram:1[sp];
-        sp = sp - 1;
-        tipo_izquierdo = dram:1[sp];
-        sp = sp - 1;
-        resultado = dram:1[sp] - derecho;
-        dram:1[sp] = resultado;
-        sp = sp + 1;
-        dram:1[sp] = 0;
-        sp = sp + 1;
-        error_tipo = tipo_izquierdo + tipo_derecho - tipo_izquierdo * tipo_derecho;
-        avance = ip + 3;
-        ip = avance + (pos - avance) * error_tipo;
+
+    // Puertos: escriben o leen un byte en los registros salida y entrada.
+    instruction escribir = { 00101001 } {
+        sp = sp - 5;
+        a = dram:4[sp];
+        ta = dram:1[sp + 4];
+        if ((ta & 5) == 0) then {
+            salida = a & 255;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = ta;
+            sp = sp + 5;
+            ip = ip + 1;
+        } else {
+            error = 1;
+            ip = fallo;
+        }
     };
-    instruction sumatipada = { 00010011, direccion as pos } {
-        sp = sp - 1;
-        tipo_derecho = dram:1[sp];
-        sp = sp - 1;
-        derecho = dram:1[sp];
-        sp = sp - 1;
-        tipo_izquierdo = dram:1[sp];
-        sp = sp - 1;
-        resultado = dram:1[sp] + derecho;
-        dram:1[sp] = resultado;
-        sp = sp + 1;
-        dram:1[sp] = 0;
-        sp = sp + 1;
-        error_tipo = tipo_izquierdo + tipo_derecho - tipo_izquierdo * tipo_derecho;
-        avance = ip + 3;
-        ip = avance + (pos - avance) * error_tipo;
-    };
-    instruction negartipada = { 00010100, direccion as pos } {
-        sp = sp - 1;
-        tipo_izquierdo = dram:1[sp];
-        sp = sp - 1;
-        resultado = 1 - dram:1[sp];
-        dram:1[sp] = resultado;
-        sp = sp + 1;
-        dram:1[sp] = 1;
-        sp = sp + 1;
-        error_tipo = 1 - tipo_izquierdo;
-        avance = ip + 3;
-        ip = avance + (pos - avance) * error_tipo;
-    };
-    instruction fin = { 00000011 } {
+
+    instruction leer = { 00101010 } {
+        if (sp + 5 > limite) then {
+            error = 5;
+            ip = fallo;
+        } else {
+            a = entrada;
+            a = a & 255;
+            dram:4[sp] = a;
+            dram:1[sp + 4] = 2;
+            sp = sp + 5;
+            ip = ip + 1;
+        }
     };
 
 mnemonics:
-    mnemonic inicio();
+    mnemonic fin();
+    mnemonic inicio(monton, destino) "{1}, {2}";
+    mnemonic recuperar();
     mnemonic constante(pos) "{1}";
-    mnemonic sub();
-    mnemonic duplicar();
-    mnemonic salto(pos) "{1}";
-    mnemonic saltocero(pos) "{1}";
-    mnemonic cargar(pos) "{1}";
-    mnemonic guardar(pos) "{1}";
-    mnemonic escribir();
-    mnemonic llamar(pos) "{1}";
-    mnemonic entrar(cantidad) "{1}";
     mnemonic leerlocal(pos) "{1}";
     mnemonic ponlocal(pos) "{1}";
-    mnemonic volver();
+    mnemonic duplicar();
+    mnemonic duplicarpar();
     mnemonic descartar();
-    mnemonic mostrartipo();
-    mnemonic volverpar();
-    mnemonic subtipada(pos) "{1}";
-    mnemonic sumatipada(pos) "{1}";
-    mnemonic negartipada(pos) "{1}";
-    mnemonic fin();
+    mnemonic sumar();
+    mnemonic restar();
+    mnemonic multiplicar();
+    mnemonic dividir();
+    mnemonic modulo();
+    mnemonic ybit();
+    mnemonic obit();
+    mnemonic xorbit();
+    mnemonic desplizq();
+    mnemonic despder();
+    mnemonic menor();
+    mnemonic menorigual();
+    mnemonic mayor();
+    mnemonic mayorigual();
+    mnemonic igual();
+    mnemonic distinto();
+    mnemonic negativo();
+    mnemonic negarbits();
+    mnemonic negar();
+    mnemonic salto(pos) "{1}";
+    mnemonic saltocero(pos) "{1}";
+    mnemonic llamar(pos) "{1}";
+    mnemonic entrar(cantidad) "{1}";
+    mnemonic volver();
+    mnemonic reservar();
+    mnemonic longitud();
+    mnemonic leerelemento();
+    mnemonic ponelemento();
+    mnemonic tipo();
+    mnemonic entero();
+    mnemonic caracter();
+    mnemonic escribir();
+    mnemonic leer();
 }

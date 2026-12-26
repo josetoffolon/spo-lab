@@ -1,0 +1,27 @@
+main() {
+    // El tipo de x es el del ultimo valor asignado.
+    x = 3;       mostrar(x);
+    x = true;    mostrar(x);
+    x = 'c';     mostrar(x);
+    x = "texto"; mostrar(x);
+    x = arreglo(1); mostrar(x);
+
+    // Una declaracion sin valor usa el valor inicial de su tipo.
+    int n; bool b; string s;
+    mostrar(n);
+    mostrar(b);
+    escribir(longitud(s));
+
+    escribir("salto:\ttab \"comillas\" \\");
+    escribir(entero('A'));
+    escribir(caracter(66));
+    escribir("texto"[1]);
+    n = m = 4;
+    escribir(n + m);
+}
+
+mostrar(v) {
+    imprimir(tipo(v));
+    imprimir(' ');
+    escribir(v);
+}

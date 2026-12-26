@@ -1,0 +1,5 @@
+main() {
+    escribir("antes");
+    a = arreglo(100000);
+    escribir("no se alcanza");
+}

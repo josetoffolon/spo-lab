@@ -1,0 +1,25 @@
+main() {
+    escribir(-1 < 1);
+    escribir(2 <= 2);
+    escribir(3 > 4);
+    escribir(-5 >= -4);
+    escribir(3 == 3);
+    escribir(3 != 3);
+    escribir(true == 1);
+    escribir("hola" == "hola");
+    escribir("hola" != "adios");
+    escribir(!(1 < 2));
+    escribir(true ^ true);
+    escribir(true & false);
+    escribir(false | true);
+    // El segundo operando solo se evalua si hace falta.
+    escribir(false && avisar());
+    escribir(true || avisar());
+    escribir(true && avisar());
+    escribir(false || 0);
+}
+
+avisar() {
+    escribir("avisar");
+    return true;
+}

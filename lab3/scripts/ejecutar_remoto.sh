@@ -1,9 +1,9 @@
 #!/bin/bash
-# Uso: bash lab3/scripts/ejecutar_remoto.sh lab3/ejemplos/programa.txt
+# Uso: bash lab3/scripts/ejecutar_remoto.sh lab3/ejemplos/programa.txt [entrada.txt]
 set -euo pipefail
 
-if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-    echo "Uso: $0 archivo_fuente.txt" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ ! -f "$1" ] || { [ "$#" -eq 2 ] && [ ! -f "$2" ]; }; then
+    echo "Uso: $0 archivo_fuente.txt [entrada.txt]" >&2
     exit 1
 fi
 lab=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,9 +22,11 @@ carpeta=$(mktemp -d "$lab/build/${nombre%.*}.XXXXXX")
 echo "Archivos de esta ejecución: $carpeta"
 listado="$carpeta/programa.asm"
 binario="$carpeta/programa.ptptb"
-traza="$carpeta/trace.txt"
+entrada="$carpeta/entrada.txt"
+salida="$carpeta/stdout.txt"
 definicion="$lab/remotetasks/VM21.target.pdsl"
-"$lab/build/generar" "$fuente" "$listado"
+if [ "$#" -eq 2 ]; then cat "$2" > "$entrada"; else echo > "$entrada"; fi
+"$lab/build/generar" -o "$listado" "$fuente"
 cd "$remoto"
 
 # RemoteTasks admite estas dos variables para el acceso sin preguntas.
@@ -75,10 +77,11 @@ if [ ! -s "$binario" ]; then
     exit 1
 fi
 
-ejecucion=$(iniciar ExecuteBinary definitionFile "$definicion" archName VM21 binaryFileToRun "$binario" codeRamBankName pram ipRegStorageName ip finishMnemonicName fin)
-gestionar -g "$ejecucion" -r trace.txt -o "$traza"
-if ! grep -Eq '> fin([[:space:]]|$)' "$traza"; then
-    echo "La traza no confirma fin. Revisa ExecuteBinary $ejecucion." >&2
+ejecucion=$(iniciar ExecuteBinaryWithInput stdinRegStName entrada stdoutRegStName salida inputFile "$entrada" definitionFile "$definicion" archName VM21 binaryFileToRun "$binario" codeRamBankName pram ipRegStorageName ip finishMnemonicName fin)
+gestionar -g "$ejecucion" -r stdout.txt -o "$salida"
+if [ ! -s "$salida" ]; then
+    echo "Sin salida. Consulta la tarea ExecuteBinaryWithInput $ejecucion." >&2
     exit 1
 fi
-grep -E '(tipo_salida|salida|error_tipo)[[:space:]]*:=|> fin([[:space:]]|$)' "$traza"
+echo "Salida del programa:"
+cat "$salida"

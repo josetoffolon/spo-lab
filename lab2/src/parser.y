@@ -19,6 +19,7 @@ int yyget_lineno(void* scanner);
         YYABORT; \
     } \
     free(TOKEN); \
+    ast_result->linea = yyget_lineno(scanner); \
     (OUT) = ast_result; \
 } while (0)
 
@@ -34,6 +35,7 @@ int yyget_lineno(void* scanner);
         YYABORT; \
     } \
     free(TOKEN); \
+    ast_result->linea = yyget_lineno(scanner); \
     (OUT) = ast_result; \
 } while (0)
 
@@ -61,6 +63,7 @@ int yyget_lineno(void* scanner);
         YYABORT; \
     } \
     free(TOKEN); \
+    value_node->linea = yyget_lineno(scanner); \
     (OUT) = value_node; \
 } while (0)
 
@@ -236,6 +239,7 @@ funcSignature:
         }
 
         free($1);
+        function->linea = yyget_lineno(scanner);
         $$ = function;
     }
 
@@ -255,6 +259,7 @@ funcSignature:
         }
 
         free($2);
+        function->linea = yyget_lineno(scanner);
         $$ = function;
     }
     ;
@@ -484,6 +489,7 @@ statement:
             YYABORT;
         }
 
+        node->linea = yyget_lineno(scanner);
         $$ = node;
     }
 
@@ -501,6 +507,7 @@ statement:
             YYABORT;
         }
 
+        node->linea = yyget_lineno(scanner);
         $$ = node;
     }
 
@@ -537,6 +544,7 @@ statement:
             YYABORT;
         }
 
+        node->linea = yyget_lineno(scanner);
         $$ = node;
     }
 
@@ -553,6 +561,7 @@ statement:
             YYABORT;
         }
 
+        node->linea = yyget_lineno(scanner);
         $$ = node;
     }
 
@@ -596,6 +605,7 @@ statement:
     // El texto del identificador sigue siendo nuestro.
     free($2);
 
+    declaration->linea = yyget_lineno(scanner);
     $$ = declaration;
     }
     ;
@@ -725,6 +735,7 @@ expr:
             YYABORT;
         }
 
+        node->linea = yyget_lineno(scanner);
         $$ = node;
     }
 
@@ -742,6 +753,7 @@ expr:
             YYABORT;
         }
 
+        node->linea = yyget_lineno(scanner);
         $$ = node;
     }
     ;

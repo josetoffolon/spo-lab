@@ -1,7 +1,7 @@
 CC = gcc
 CFLAGS = -g -Wall -Isrc -Ibuild
 TARGET = build/parser
-OBJS = build/parser.tab.o build/lex.yy.o build/ast.o build/parser_module.o build/cfg.o build/main.o
+OBJS = build/parser.tab.o build/lex.yy.o build/ast.o build/parser_module.o build/cfg.o build/programa.o build/main.o
 
 all: $(TARGET)
 
@@ -39,7 +39,7 @@ TEST_OBJS += build/cfg.o
 TEST_BINS += build/test_resultado_analisis build/test_cfg_for
 TEST_BINS += build/test_cfg_while build/test_cfg_if build/test_cfg_do_while build/test_cfg_break
 
-build/cfg.o build/main.o: src/cfg.h src/ast.h src/parser_module.h
+build/cfg.o build/programa.o build/main.o: src/programa.h src/cfg.h src/ast.h src/parser_module.h
 
 build/test_%: tests/unit/test_%.c $(TEST_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^
