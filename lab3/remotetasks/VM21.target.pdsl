@@ -1,5 +1,8 @@
 architecture VM21 {
 registers:
+    storage marco[16];
+    storage enlaces[16];
+    storage cursor[16];
     storage ip[16];
     storage sp[16];
     storage resultado[8];
@@ -32,6 +35,8 @@ instructions:
 
     instruction inicio = { 00000000 } {
         sp = 0;
+        marco = 0;
+        enlaces = 65535;
         ip = ip + 1;
     };
     instruction constante = { 00000001, direccion as pos } {
@@ -84,6 +89,46 @@ instructions:
         salida = dram:1[sp];
         ip = ip + 1;
     };
+    // Argumentos y locales crecen desde abajo; los enlaces crecen desde arriba.
+    instruction llamar = { 00001010, direccion as pos } {
+        enlaces = enlaces - 2;
+        dram:2[enlaces] = marco;
+        enlaces = enlaces - 2;
+        cursor = ip + 3;
+        dram:2[enlaces] = cursor;
+        ip = pos;
+    };
+    instruction entrar = { 00001011, direccion as cantidad } {
+        marco = sp - cantidad;
+        ip = ip + 3;
+    };
+    instruction leerlocal = { 00001100, direccion as pos } {
+        cursor = marco + pos;
+        dram:1[sp] = dram:1[cursor];
+        sp = sp + 1;
+        ip = ip + 3;
+    };
+    instruction ponlocal = { 00001101, direccion as pos } {
+        cursor = marco + pos;
+        sp = sp - 1;
+        dram:1[cursor] = dram:1[sp];
+        ip = ip + 3;
+    };
+    instruction volver = { 00001110 } {
+        sp = sp - 1;
+        resultado = dram:1[sp];
+        sp = marco;
+        dram:1[sp] = resultado;
+        sp = sp + 1;
+        ip = dram:2[enlaces];
+        enlaces = enlaces + 2;
+        marco = dram:2[enlaces];
+        enlaces = enlaces + 2;
+    };
+    instruction descartar = { 00001111 } {
+        sp = sp - 1;
+        ip = ip + 1;
+    };
     instruction fin = { 00000011 } {
     };
 
@@ -97,5 +142,11 @@ mnemonics:
     mnemonic cargar(pos) "{1}";
     mnemonic guardar(pos) "{1}";
     mnemonic escribir();
+    mnemonic llamar(pos) "{1}";
+    mnemonic entrar(cantidad) "{1}";
+    mnemonic leerlocal(pos) "{1}";
+    mnemonic ponlocal(pos) "{1}";
+    mnemonic volver();
+    mnemonic descartar();
     mnemonic fin();
 }

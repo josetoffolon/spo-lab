@@ -1,0 +1,10 @@
+main() {
+    x = 7;
+    escribir(reducir(x));
+    escribir(x);
+}
+
+reducir(x) {
+    x = x - 1;
+    return x;
+}
