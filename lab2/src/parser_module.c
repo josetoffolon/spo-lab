@@ -159,10 +159,7 @@ void free_parse_result(ParseResult* result) {
 
 // --- Exportación a DOT (Graphviz) ---
 
-static void dot_print_escaped(
-    FILE* out,
-    const char* text
-) {
+static void dot_print_escaped(FILE* out, const char* text) {
     if (out == NULL || text == NULL) {
         return;
     }
@@ -205,7 +202,7 @@ static void dot_print_escaped(
     }
 }
 
-static void dot_print_node(ASTNode* node, FILE* out, int* counter) {
+void dot_print_node(const ASTNode* node, FILE* out, int* counter) {
     if (node == NULL) {
         return;
     }
@@ -242,6 +239,18 @@ static void dot_print_node(ASTNode* node, FILE* out, int* counter) {
 
         case NODE_BLOCK:
             label = "BLOCK";
+            break;
+
+        case NODE_FOR:
+            label = "FOR";
+            break;
+
+        case NODE_RETURN:
+            label = "RETURN";
+            break;
+
+        case NODE_VACIO:
+            label = "VACIO";
             break;
 
         case NODE_BREAK:

@@ -23,7 +23,10 @@ typedef enum {
     NODE_ARG_LIST,
     NODE_EXPR_LIST,
     NODE_DECL_LIST,
-    NODE_ARRAY_TYPE
+    NODE_ARRAY_TYPE,
+    NODE_FOR,
+    NODE_RETURN,
+    NODE_VACIO
 } NodeType;
 
 
@@ -32,6 +35,7 @@ typedef struct ASTNode {
     char* value;
     struct ASTNode** children;
     int child_count;
+    int linea;
 } ASTNode;
 
 int move_children(ASTNode* destination, ASTNode* source);

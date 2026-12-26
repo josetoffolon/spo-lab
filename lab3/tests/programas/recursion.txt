@@ -1,0 +1,24 @@
+int factorial(int n) {
+    if (n <= 1) return 1;
+    return n * factorial(n - 1);
+}
+
+int fibonacci(int n) {
+    if (n < 2) return n;
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+par(n) { if (n == 0) return true; return impar(n - 1); }
+impar(n) { if (n == 0) return false; return par(n - 1); }
+
+mcd(a, b) {
+    while (b != 0) { resto = a % b; a = b; b = resto; }
+    return a;
+}
+
+main() {
+    escribir(factorial(10));
+    escribir(fibonacci(15));
+    escribir(par(10));
+    escribir(mcd(1071, 462));
+}

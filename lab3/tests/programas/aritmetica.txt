@@ -1,0 +1,17 @@
+main() {
+    escribir(2 + 3 * 4 - 10 / 3);
+    escribir(-17 / 5);
+    escribir(-17 % 5);
+    escribir(17 % -5);
+    escribir(1000 * 1000);
+    escribir(0xFF + 0b101);
+    escribir(2147483647 + 1);
+    escribir(-2147483648);
+    escribir(6 & 3);
+    escribir(6 | 3);
+    escribir(6 ^ 3);
+    escribir(~6);
+    escribir(1 << 20);
+    escribir(-16 >> 2);
+    escribir('a' + 1);
+}
