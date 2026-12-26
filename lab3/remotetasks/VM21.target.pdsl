@@ -170,6 +170,36 @@ instructions:
         avance = ip + 3;
         ip = avance + (pos - avance) * error_tipo;
     };
+    instruction sumatipada = { 00010011, direccion as pos } {
+        sp = sp - 1;
+        tipo_derecho = dram:1[sp];
+        sp = sp - 1;
+        derecho = dram:1[sp];
+        sp = sp - 1;
+        tipo_izquierdo = dram:1[sp];
+        sp = sp - 1;
+        resultado = dram:1[sp] + derecho;
+        dram:1[sp] = resultado;
+        sp = sp + 1;
+        dram:1[sp] = 0;
+        sp = sp + 1;
+        error_tipo = tipo_izquierdo + tipo_derecho - tipo_izquierdo * tipo_derecho;
+        avance = ip + 3;
+        ip = avance + (pos - avance) * error_tipo;
+    };
+    instruction negartipada = { 00010100, direccion as pos } {
+        sp = sp - 1;
+        tipo_izquierdo = dram:1[sp];
+        sp = sp - 1;
+        resultado = 1 - dram:1[sp];
+        dram:1[sp] = resultado;
+        sp = sp + 1;
+        dram:1[sp] = 1;
+        sp = sp + 1;
+        error_tipo = 1 - tipo_izquierdo;
+        avance = ip + 3;
+        ip = avance + (pos - avance) * error_tipo;
+    };
     instruction fin = { 00000011 } {
     };
 
@@ -192,5 +222,7 @@ mnemonics:
     mnemonic mostrartipo();
     mnemonic volverpar();
     mnemonic subtipada(pos) "{1}";
+    mnemonic sumatipada(pos) "{1}";
+    mnemonic negartipada(pos) "{1}";
     mnemonic fin();
 }

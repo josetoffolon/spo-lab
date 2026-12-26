@@ -1,0 +1,5 @@
+main() {
+    escribir(3 + 2);
+    escribir(!false);
+    escribir(!true);
+}

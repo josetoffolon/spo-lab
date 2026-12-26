@@ -70,9 +70,17 @@ static int expresion(Listado *lista, const ASTNode *nodo) {
         if (pos == lista->total_literales) lista->literales[lista->total_literales++] = (int)valor;
         return fprintf(lista->codigo, "    constante %d\n    constante 0\n", pos) > 0;
     }
-    if (nodo->type == NODE_BINARY_OP && strcmp(nodo->value, "-") == 0)
-        return expresion(lista, nodo->children[0]) && expresion(lista, nodo->children[1])
-            && fputs("    subtipada fallotipo\n", lista->codigo) >= 0;
+    if (nodo->type == NODE_UNARY_OP && strcmp(nodo->value, "!") == 0)
+        return expresion(lista, nodo->children[0]) &&
+               fputs("    negartipada fallotipo\n", lista->codigo) >= 0;
+    if (nodo->type == NODE_BINARY_OP) {
+        const char *instruccion;
+        if (strcmp(nodo->value, "+") == 0) instruccion = "sumatipada";
+        else if (strcmp(nodo->value, "-") == 0) instruccion = "subtipada";
+        else return 0;
+        return expresion(lista, nodo->children[0]) && expresion(lista, nodo->children[1]) &&
+               fprintf(lista->codigo, "    %s fallotipo\n", instruccion) > 0;
+    }
     return 0;
 }
 
